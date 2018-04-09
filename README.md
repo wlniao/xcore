@@ -1,0 +1,144 @@
+# Wlniao.XCore
+![GitHub License](https://img.shields.io/github/license/wlniao/xcore)
+![Package Version](https://img.shields.io/nuget/v/Wlniao.XCore)
+![Pull Count](https://img.shields.io/nuget/dt/Wlniao.XCore)
+
+项目主页：<https://github.com/wlniao/xcore>　·　国内源码仓库：<https://gitee.com/wlniao/xcore>
+
+Wlniao.XCore 是一个基于 .NET Core 的轻量级开发框架，覆盖配置管理、日志、加密解密、缓存、HTTP 客户端、API 结果封装等基础能力，帮助开发者快速构建稳定、高效的 .NET 应用程序。
+
+## 环境要求
+
+- .NET 8.0 / .NET 10.0（支持 NativeAOT 发布）
+- Windows / Linux / macOS
+- Redis（可选，用于分布式缓存）
+
+## 安装
+
+```bash
+dotnet add package Wlniao.XCore
+```
+
+## 快速开始
+
+### 基本配置
+
+在项目中创建 `xcore.config` 配置文件（开发环境可另建 `xcore.dev.config`，会自动优先读取）：
+
+```ini
+# 日志配置
+WLN_LOG_TYPE=console
+WLN_LOG_LEVEL=info
+
+# 缓存配置
+WLN_CACHE=memory
+
+# 监听端口
+WLN_LISTEN_PORT=5000
+
+# 节点配置
+WLN_NODE=api
+```
+
+### 简单示例
+
+```csharp
+using Wlniao;
+
+// 配置读取
+var port = Config.GetConfigs("WLN_LISTEN_PORT", "5000");
+
+// 日志记录
+Log.Loger.Info("Application started");
+
+// 时间处理
+var now = DateTools.GetNow();
+var unixTime = DateTools.GetUnix();
+var formattedTime = DateTools.Format(now, "yyyy-MM-dd HH:mm:ss");
+var utcTime = DateTools.ConvertToUtc(unixTime);
+
+// 加密操作
+var encrypted = Encryptor.Md5Encryptor32("hello world");
+
+// 缓存操作
+Cache.Set("key", "value", 3600);
+var value = Cache.Get("key");
+
+// HTTP 请求
+var response = Net.ApiClient.Get("https://api.example.com/data");
+```
+
+## 功能模块
+
+| 模块 | 说明 |
+|---|---|
+| Config | 环境变量与配置文件双重配置，支持加密配置项 |
+| Log | 多种输出方式（console / file / loki），日志级别控制，可自定义提供程序 |
+| Encryptor | 摘要：MD5 / SHA1 / SHA256 / SHA512 / SM3；对称：AES / SM4（ECB / CBC）；非对称：RSA / SM2；HMAC：HmacSHA1 / HmacSHA256 / HmacSM3 |
+| Caching | memory / redis / file 多实现，自动选择最优缓存策略 |
+| Net | HTTP 客户端（含 HTTPS 与统一证书策略）、DNS 查询（A / CNAME / TXT / PTR / MX / SOA）、ApiClient 工具 |
+| ApiResult | 统一 API 响应格式，业务状态码与消息封装 |
+| Extend | 字符串 / 集合 / 枚举扩展方法，数据转换校验，分页工具 |
+| DateTools | Unix 时间戳转换、时区处理、GMT/UTC 转换与格式化 |
+| XServer | 微服务间通信、API 签名验证、服务注册与发现 |
+
+## 高级特性
+
+- **微服务安全通信**：内置基于 SM4+SM3 的加密通信机制
+- **API 签名验证**：完整的接口签名校验机制
+- **多环境支持**：通过环境变量或配置文件切换开发 / 测试 / 生产环境
+- **NativeAOT**：全库兼容 NativeAOT 发布，反射兜底 API 均有显式标注
+
+## AI 编码助手接入（Reference/Wlniao）
+
+[`Reference/Wlniao/`](Reference/Wlniao/) 目录提供面向 AI 编码助手（Codex / Cursor / Claude Code / WorkBuddy 等）的接入材料，分层使用：
+
+| 文件 | 落位 | 作用 |
+|---|---|---|
+| [`AGENTS.md`](Reference/Wlniao/AGENTS.md) | `AGENTS.md`（项目根目录） | **执行约定**：命令、边界、必须遵守的规则、自检清单 |
+| [`Wlniao.XCore.md`](Reference/Wlniao/Wlniao.XCore.md) | `Reference/Wlniao/Wlniao.XCore.md` | **参考手册**：`Wlniao.XCore` 的签名、配置项、反例 |
+
+推荐流程：先用 `dotnet-inspect <包名或项目文件>` 列出依赖里夹带的技能（名称、版本、简介、路径），确认后再执行 `dotnet-package-skills install` 把需要的技能复制到 `.agents/skills/` 并提交 git。`SKILL.md` 已自包含：高频签名、配置项、反例与自检都在技能正文里，NuGet 包不再夹带 `reference/` 手册。仓库里的 `Reference/Wlniao/` 仅保留给无法使用包内技能的老工具，后续逐步退役。
+
+无包场景可从 `https://gitee.com/wlniao/xcore/raw/master/Reference/Wlniao` 或 `https://raw.githubusercontent.com/wlniao/xcore/master/Reference/Wlniao` 下载两份材料。Windows PowerShell 中 `curl` 是 `Invoke-WebRequest` 的别名，请改用 `curl.exe`。
+
+> ⚠️ 两个文件要按上表的**落位**分别放置——`AGENTS.md` 用 `Reference/Wlniao/Wlniao.XCore.md` 这样的相对路径指路，
+> 路径或文件名对不上等于断链；也**不要**把手册拼接成一个文件（章节编号与同名小节会冲突）。
+
+### 升级需留意的行为差异
+
+以下条目会影响已有代码的运行结果，升级时请逐条确认：
+
+| 项 | 变化 | 影响 |
+|---|---|---|
+| `CustomHttpClientHandler` | 由「继承 `HttpClientHandler` 的处理器」改为「处理器工厂」 | `new HttpClient(new CustomHttpClientHandler{...})` 不再编译；改用 `new CustomHttpClientHandler{...}.CreateHttpClient()` |
+| `XCore.AcceptAnyServerCertificate` | 默认 `false`（按标准链校验），仅 `1/true/yes/on` 才放行 | 依赖全局放行访问自签站点的服务需显式开启，否则握手失败 |
+| `"x@y.z".IsEmail()` | 判据统一委托 `StringUtil.IsEmail`：多级域名由 `false` 变 `true`，单字符 TLD 由 `true` 变 `false` | 以扩展方法做邮箱校验的表单，结论可能与升级前不同 |
+| `StringUtil.GetHtmlTitle` | 由实例方法改为静态方法 | 调用方式改为 `StringUtil.GetHtmlTitle(html)` |
+| `XCore.JsonSerializerOptions` | 由可写静态字段改为只读属性；整体替换改用 `SetJsonSerializerOptions(Func<…>)` / `ReloadJsonSerializerOptions()` | 源码里 `XCore.JsonSerializerOptions = …` 不再编译；运行期改选项请走工厂方法（会同步刷新 AOT 降级缓存） |
+| `XCore.SessionEncryptKey` → `XCore.SessionSafeKey` | 属性改名；仅保留 `[Obsolete]` 属性别名转发（`XCORE0008`），**配置旧键 `SessionEncryptKey` 已失效**，只读 `SessionSafeKey`。均未配置时由 WebNode + 进程路径 + DB 密码 + Redis 密码派生（16 hex） | 源码建议迁移到 `SessionSafeKey`（旧名有编译警告）；**配置文件里的 `SessionEncryptKey` 不再生效**，须改名为 `SessionSafeKey`，否则静默走派生密钥；多实例建议显式配置同一值 |
+| `XCore.WebNode` 默认值 | 由固定 `xcore` 改为进程名（`ProcessPath` 为 null 时仍回退 `xcore`） | `ApiResult.node`、Loki `service_name` 等默认节点名变化；需固定节点名请配置 `WLN_NODE` |
+| Redis 失败日志节流 | `Caching.Redis.*` / `RedisClient.Connect` 的 Error 日志按类别限频，默认每 180 秒一条，抑制条数在下一条附带 | 可用 `WLN_REDIS_ERROR_LOG_INTERVAL`（秒）调整；只减少日志，不改变连接重试与缓存返回值；详见 `CHANGELOG.md` 10.0.9 |
+| PostgreSQL 连接支持（`DbConnectInfo`） | 新增 `WLN_CONNSTR_PGSQL` 与 `WLN_CONNSTR_TYPE=pgsql`（兼容 `postgresql`）；`WLN_CONNSTR` 按类型回退到对应连接串 | 使用 PostgreSQL 时配置 `WLN_CONNSTR_PGSQL`，或由 `PGSQL_HOST`/`PGSQL_PORT`（默认 `5432`）/`PGSQL_NAME`/`PGSQL_UID`/`PGSQL_PWD`/`PGSQL_SSL`（默认 `prefer`）拼装；未显式指定类型时按 `PGSQL_*` 自动探测 |
+| 轻量 HTTP 服务（`Wlniao.Http`） | 请求体字节化、任意方法解析 body、请求头/查询参数暴露、chunked 解码、响应头与状态原因短语、异常 500、优雅停机；上限与并发可配置 | `Path` 现在是解码值（原值见 `RawPath`）；`ContentType` 置空恢复 `text/plain; charset=utf-8`；并发槽位改为实例级并按 `WLN_HTTP_QUEUE_WAIT_MS` 排队；详见 `CHANGELOG.md` 10.0.12 |
+
+### 维护约定（文档贡献者）
+
+- 本文档组按 `Wlniao.XCore` **2.0.7** 编写；改公共 API 时同步更新对应文件（`dotnet build` 不会发现文档不同步）。
+- 新增 API 补三处：手册的签名段落、反例对照（如有坑）、`AGENTS.md` 的自检清单（如属高频误用）。
+- AOT 标注必须与源码一致：源码标了 `[RequiresUnreferencedCode]` / `[RequiresDynamicCode]` 的 API，手册里必须写明。
+- 手册只写「当前行为」，不写历史；泛型类型名用反引号包裹，不要写 `&lt;T&gt;` 实体；签名要能直接编译，不要省略参数名。
+
+## 许可证
+
+本项目采用 Apache License 2.0 许可证，详情请见 [LICENSE](license.txt) 文件。
+
+## 贡献
+
+欢迎提交 Issue 和 Pull Request 来改进这个项目。
+
+## 项目链接
+
+- [NuGet 包](https://www.nuget.org/packages/Wlniao.XCore/)
+- [GitHub 仓库](https://github.com/wlniao/xcore)
+- [Gitee 仓库](https://gitee.com/wlniao/xcore)
