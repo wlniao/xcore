@@ -39,7 +39,6 @@ namespace Wlniao
             Config.Clear();
             XServer.Common.Init();
             _level = Log.LogLevel.None;
-            DateTools._TimeZone = cvt.ToInt(Config.GetSetting("WLN_TIMEZONE"));
         }
         /// <summary>
         /// 输出系统信息
@@ -51,19 +50,19 @@ namespace Wlniao
                 Console.ForegroundColor = ConsoleColor.DarkCyan;
                 if (!Runtime.SysInfo.IsWindows)
                 {
-                    Console.WriteLine("      ###    ###           #######            ##          ##    ##            ##              #########     ");
-                    Console.WriteLine("      ####   ####          ### ###            ###         ##    ##           ####           #############   ");
-                    Console.WriteLine("       ###    ###         #### ###            ####        ##    ##          #####          ###############  ");
+                    Console.WriteLine("      ###    ###           #######            ##          ##    ##           ##              ###########    ");
+                    Console.WriteLine("      ####   ####          ### ###            ###         ##    ##          +###            #############   ");
+                    Console.WriteLine("       ###    ###         #### ###            ####        ##    ##         .#####          ###############  ");
                     Console.WriteLine("       ####    ###        ###  ###            #####       ##    ##         #######        ####         #### ");
-                    Console.WriteLine("        ###    ####      ###   ###            ######      ##    ##         ### ###       ####           ### ");
-                    Console.WriteLine("         ###    ###     ####   ###            ## ####     ##    ##        #### ####      ###             ## ");
-                    Console.WriteLine("         ####   ####    ###    ###            ##  ####    ##    ##        ###   ####     ###             ###");
+                    Console.WriteLine("        ###    ####      ###   ###            ######      ##    ##        +### ###.      ####           ####");
+                    Console.WriteLine("         ###    ###     ####   ###            ## ####     ##    ##        #### ####      ###             ###");
+                    Console.WriteLine("         ####   ####    ###    ###            ##  ####    ##    ##       +###   ###.     ###             ###");
                     Console.WriteLine("          ###   ####   ####    ###            ##   ####   ##    ##       ###     ###     ###             ###");
                     Console.WriteLine("          ####  #####  ###     ###            ##    ##### ##    ##      #### ########    ###             ###");
-                    Console.WriteLine("           ### ###########     ###            ##     #######    ##      ### ##########   ###            ### ");
-                    Console.WriteLine("           ####### ######      ###            ##      ######    ##     ####       ####    ###           ### ");
+                    Console.WriteLine("           ### ###########     ###            ##     #######    ##     +### ##########   ###            ### ");
+                    Console.WriteLine("           ####### ######      ###            ##      ######    ##    +####       ####.   ###           ### ");
                     Console.WriteLine("            #####  #####       ###            ##        ####    ##    ####         ####    #####     #####  ");
-                    Console.WriteLine("             ###    ####       #############  ##         ###    ##    ###           ####   ##############   ");
+                    Console.WriteLine("             ###    ####       #############  ##         ###    ##   .###           ####    #############   ");
                     Console.WriteLine("             ###    ###        #############  ##          ##    ##   ####           ####     ###########    ");
                 }
                 else
