@@ -2,9 +2,8 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
-using System.Threading.Tasks;
-using Microsoft.Extensions.DependencyInjection;
 using System.Net.Http;
 
 namespace Wlniao.XServer
@@ -135,6 +134,50 @@ namespace Wlniao.XServer
             }
             return SourceUrl;
         }
+        /// <summary>
+        /// 转换为XStorage存储格式（去除Host部分）
+        /// </summary>
+        /// <param name="SourceUrls"></param>
+        /// <returns></returns>
+        public static string ConvertUrlsToStorage(string SourceUrls)
+        {
+            if (string.IsNullOrEmpty(SourceUrls))
+            {
+                return "";
+            }
+            else
+            {
+                var urls = "";
+                foreach (var url in SourceUrls.Split(",", StringSplitOptions.RemoveEmptyEntries))
+                {
+                    urls += Wlniao.XServer.XStorage.ConvertUrlToStorage(url) + ",";
+                }
+                return urls.Trim(',');
+            }
+        }
+
+        /// <summary>
+        /// 添加XStorageUrl
+        /// </summary>
+        /// <param name="SourceUrls"></param>
+        /// <returns></returns>
+        public static string ConvertUrlsToFullUrls(string SourceUrls)
+        {
+            if (string.IsNullOrEmpty(SourceUrls))
+            {
+                return "";
+            }
+            else
+            {
+                var urls = "";
+                foreach (var url in SourceUrls.Split(",", StringSplitOptions.RemoveEmptyEntries))
+                {
+                    urls += Wlniao.XServer.XStorage.ConvertUrlToFullUrl(url, false) + ",";
+                }
+                return urls.Trim(',');
+            }
+        }
+
         /// <summary>
         /// 添加XStorageUrl
         /// </summary>
@@ -278,9 +321,9 @@ namespace Wlniao.XServer
                             {
                                 Directory.CreateDirectory(toFilePath);
                             }
-                            else if (file.Exists(toFileName))
+                            else if (File.Exists(toFileName))
                             {
-                                file.Delete(toFileName);
+                                File.Delete(toFileName);
                             }
                             using (var fs = new System.IO.FileStream(toFileName, FileMode.CreateNew))
                             {
@@ -334,6 +377,50 @@ namespace Wlniao.XServer
                         return true;
                     }
                 }
+                else if (Aliyun.Using)
+                {
+                    if (FileName[0] == '/')
+                    {
+                        if (UploadPath.EndsWith("/"))
+                        {
+                            return Aliyun.WriteFile(UploadPath.TrimEnd('/') + FileName, data);
+                        }
+                        else
+                        {
+                            return Aliyun.WriteFile(UploadPath + FileName, data);
+                        }
+                    }
+                    else if (UploadPath.EndsWith("/"))
+                    {
+                        return Aliyun.WriteFile(UploadPath + FileName, data);
+                    }
+                    else
+                    {
+                        return Aliyun.WriteFile(UploadPath + "/" + FileName, data);
+                    }
+                }
+                else if (QCloud.Using)
+                {
+                    if (FileName[0] == '/')
+                    {
+                        if (UploadPath.EndsWith("/"))
+                        {
+                            return QCloud.WriteFile(UploadPath.TrimEnd('/') + FileName, data);
+                        }
+                        else
+                        {
+                            return QCloud.WriteFile(UploadPath + FileName, data);
+                        }
+                    }
+                    else if (UploadPath.EndsWith("/"))
+                    {
+                        return QCloud.WriteFile(UploadPath + FileName, data);
+                    }
+                    else
+                    {
+                        return QCloud.WriteFile(UploadPath + "/" + FileName, data);
+                    }
+                }
                 else if (Upyun.Using)
                 {
                     return Upyun.WriteFile(UploadPath + FileName, data);
@@ -381,7 +468,7 @@ namespace Wlniao.XServer
         public static Byte[] Read(String FileName)
         {
             byte[] buffur = null;
-            if (file.Exists(FileName))
+            if (File.Exists(FileName))
             {
                 var fs = new FileStream(FileName.StartsWith(UploadPath) ? FileName : UploadPath + FileName, FileMode.Open, FileAccess.Read);
                 try
@@ -435,91 +522,6 @@ namespace Wlniao.XServer
             }
         }
         /// <summary>
-        /// Aliyun设置
-        /// </summary>
-        public static class Aliyun
-        {
-            internal static String bucket = null;
-            internal static String ossdomain = null;
-            internal static String ossaccesskeyid = null;
-            internal static String ossaccesskeySecret = null;
-            /// <summary>
-            /// 是否启用
-            /// </summary>
-            public static Boolean Using
-            {
-                get
-                {
-                    if (bucket == null)
-                    {
-                        bucket = Config.GetSetting("OssBucket");
-                        ossdomain = Config.GetSetting("OssDomain");
-                        ossaccesskeyid = Config.GetSetting("OssAccessKeyId");
-                        ossaccesskeySecret = Config.GetSetting("OssAccessKeySecret");
-                        if (string.IsNullOrEmpty(bucket))
-                        {
-                            bucket = "";
-                        }
-                    }
-                    if (string.IsNullOrEmpty(bucket) || string.IsNullOrEmpty(ossdomain) || string.IsNullOrEmpty(ossaccesskeyid) || string.IsNullOrEmpty(ossaccesskeySecret))
-                    {
-                        return false;
-                    }
-                    else
-                    {
-                        return true;
-                    }
-                }
-            }
-
-
-            /// <summary>
-            /// FormAPI参数
-            /// </summary>
-            /// <param name="expire">过期时间（单位：秒）</param>
-            /// <param name="max">文件最大大小</param>
-            /// <returns></returns>
-            public static String FormApi(int expire = 5400, int max = 200)
-            {
-                return FormApi(expire, max, null);
-            }
-            /// <summary>
-            /// FormAPI参数
-            /// </summary>
-            /// <param name="expire">过期时间（单位：秒）</param>
-            /// <param name="max">文件最大大小（单位：M）</param>
-            /// <param name="dir">上传目录</param>
-            /// <returns></returns>
-            public static String FormApi(int expire, int max, string dir)
-            {
-                if (Using)
-                {
-                    max = max * 1024 * 1024;
-                    if (string.IsNullOrEmpty(dir))
-                    {
-                        dir = DateTools.Format("yyyyMM/MMdd/");
-                    }
-                    else
-                    {
-                        if (dir.StartsWith("/"))
-                        {
-                            dir = dir.TrimStart('/');
-                        }
-                        if (!dir.EndsWith("/"))
-                        {
-                            dir = dir + "/";
-                        }
-                    }
-                    var json = "{\"expiration\":\"" + DateTime.UtcNow.AddSeconds(expire).ToString("yyyy-MM-ddTHH:mm:ssZ") + "\",\"conditions\":[[\"content-length-range\", 0, " + max + "],[\"starts-with\",\"$key\",\"" + dir + "\"]]}";
-                    var policy = Encryptor.Base64Encrypt(json);
-                    var signature = System.Convert.ToBase64String(Encryptor.GetHMACSHA1(policy, ossaccesskeySecret));
-                    var host = ossdomain.IndexOf("://") < 0 ? "//" + ossdomain : ossdomain;
-                    return Json.ToString(new { to = "oss", host = string.IsNullOrEmpty(XStorageUrl) ? host : XStorageUrl, ossdomain = host, ossaccesskeyid, dir, policy, signature });
-                }
-                return "";
-            }
-        }
-        /// <summary>
         /// Upyun设置
         /// </summary>
         public static class Upyun
@@ -539,10 +541,10 @@ namespace Wlniao.XServer
             {
                 if (bucketname == null)
                 {
-                    bucketname = Config.GetSetting("Upyun_Bucket");
-                    username = Config.GetSetting("Upyun_Username");
-                    password = Config.GetSetting("Upyun_Password");
-                    formapi = Config.GetSetting("Upyun_Formapi");
+                    bucketname = Config.GetConfigs("UpyunBucket");
+                    username = Config.GetConfigs("UpyunUsername");
+                    password = Config.GetConfigs("UpyunPassword");
+                    formapi = Config.GetConfigs("UpyunFormApi");
                     if (string.IsNullOrEmpty(bucketname))
                     {
                         bucketname = "";
@@ -606,7 +608,7 @@ namespace Wlniao.XServer
                             dir = dir + "/";
                         }
                     }
-                    var json = "{\"bucket\":\"" + bucketname + "\",\"save-key\":\"" + dir + "{random}{.suffix}\",\"expiration\":\"" + (DateTools.GetUnix() + expire) + "\"}";
+                    var json = "{\"bucket\":\"" + bucketname + "\",\"save-key\":\"" + dir + "{random}{.suffix}\",\"expiration\":\"" + (XCore.NowUnix + expire) + "\"}";
                     var policy = Encryptor.Base64Encrypt(json);
                     var signature = Encryptor.Md5Encryptor32(policy + "&" + formapi);
                     return Json.ToString(new { to = "upyun", host = XStorageUrl, bucket = bucketname, policy, signature });
@@ -739,11 +741,12 @@ namespace Wlniao.XServer
                     {
                         request.Content = new StreamContent(new MemoryStream(postData));
                     }
+                    var res = new HttpResponseMessage() { StatusCode = System.Net.HttpStatusCode.InternalServerError };
                     client.SendAsync(request).ContinueWith((requestTask) =>
                     {
-                        return requestTask.Result;
+                        res = requestTask.Result;
                     }).Wait();
-                    return new HttpResponseMessage();
+                    return res;
                 }
             }
             private static bool delete(string path, Hashtable headers = null)
@@ -952,25 +955,539 @@ namespace Wlniao.XServer
                 string strHashData = "";
 
                 byte[] arrbytHashValue;
-                try
-                {
-                    var oFileStream = new System.IO.FileStream(pathName, System.IO.FileMode.Open,
-                            System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite);
-                    arrbytHashValue = MD5.Create().ComputeHash(oFileStream);//计算指定Stream 对象的哈希值
-                    //由以连字符分隔的十六进制对构成的String，其中每一对表示value 中对应的元素；例如“F-2C-4A”
-                    strHashData = System.BitConverter.ToString(arrbytHashValue);
-                    //替换-
-                    strHashData = strHashData.Replace("-", "");
-                    strResult = strHashData;
-                }
-                catch (System.Exception ex)
-                {
-                    throw ex;
-                }
-
+                var oFileStream = new System.IO.FileStream(pathName, System.IO.FileMode.Open,
+                        System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite);
+                arrbytHashValue = MD5.Create().ComputeHash(oFileStream);//计算指定Stream 对象的哈希值
+                                                                        //由以连字符分隔的十六进制对构成的String，其中每一对表示value 中对应的元素；例如“F-2C-4A”
+                strHashData = System.BitConverter.ToString(arrbytHashValue);
+                //替换-
+                strHashData = strHashData.Replace("-", "");
+                strResult = strHashData;
                 return strResult.ToLower();
             }
             #endregion
+        }
+        /// <summary>
+        /// Aliyun设置
+        /// </summary>
+        public class Aliyun
+        {
+            private static Aliyun instance = new Aliyun();
+            private String bucket = null;
+            private String ossdomain = null;
+            private String ossaccesskeyid = null;
+            private String ossaccesskeySecret = null;
+            /// <summary>
+            /// 
+            /// </summary>
+            public Aliyun()
+            {
+                bucket = Config.GetSetting("OssBucket");
+                ossdomain = Config.GetSetting("OssDomain");
+                ossaccesskeyid = Config.GetSetting("OssAccessKeyId");
+                ossaccesskeySecret = Config.GetSetting("OssAccessKeySecret");
+            }
+            /// <summary>
+            /// 
+            /// </summary>
+            public Aliyun(String bucket, String domain, String accesskeyid, String accesskeySecret)
+            {
+                this.bucket = bucket;
+                ossdomain = domain;
+                ossaccesskeyid = accesskeyid;
+                ossaccesskeySecret = accesskeySecret;
+            }
+
+            /// <summary>
+            /// 是否启用
+            /// </summary>
+            public Boolean isUsing
+            {
+                get
+                {
+                    if (string.IsNullOrEmpty(bucket) || string.IsNullOrEmpty(ossdomain) || string.IsNullOrEmpty(ossaccesskeyid) || string.IsNullOrEmpty(ossaccesskeySecret))
+                    {
+                        return false;
+                    }
+                    else
+                    {
+                        return true;
+                    }
+                }
+            }
+            /// <summary>
+            /// 执行一个新任务
+            /// </summary>
+            /// <param name="method"></param>
+            /// <param name="path"></param>
+            /// <param name="postData"></param>
+            /// <param name="headers"></param>
+            /// <param name="message"></param>
+            /// <returns></returns>
+            public HttpResponseMessage newWorker(string method, string path, byte[] postData, Hashtable headers, out string message)
+            {
+                using (var client = new HttpClient())
+                {
+                    var host = ossdomain.IndexOf("://") < 0 ? "https://" + ossdomain : ossdomain;
+                    var request = new HttpRequestMessage(new HttpMethod(method), host + path);
+                    if (postData != null)
+                    {
+                        request.Content = new StreamContent(new MemoryStream(postData));
+                    }
+                    if (headers == null)
+                    {
+                        headers = new Hashtable();
+                    }
+                    var date = DateTools.ConvertToGMT();
+                    var contentType = Wlniao.MimeMapping.GetMimeMapping(path);
+                    headers.Add("Date", date);
+                    headers.Add("Host", ossdomain);
+                    request.Content.Headers.ContentMD5 = MD5.Create().ComputeHash(postData);
+                    request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+                    request.Content.Headers.ContentLength = postData.Length;
+
+                    var contentMd5 = System.Convert.ToBase64String(request.Content.Headers.ContentMD5);
+                    var policy = method + '\n' + contentMd5 + '\n' + contentType + '\n' + date + "\n/" + bucket + path;
+                    var signature = System.Convert.ToBase64String(Encryptor.GetHMACSHA1(policy, ossaccesskeySecret));
+
+                    headers.Add("Authorization", "OSS " + ossaccesskeyid + ':' + signature);
+                    foreach (DictionaryEntry kv in headers)
+                    {
+                        request.Headers.TryAddWithoutValidation(kv.Key.ToString(), kv.Value.ToString());
+                    }
+                    var msg = "";
+                    var res = new HttpResponseMessage() { StatusCode = System.Net.HttpStatusCode.InternalServerError };
+                    client.SendAsync(request).ContinueWith((requestTask) =>
+                    {
+                        res = requestTask.Result;
+                        if (res.StatusCode != System.Net.HttpStatusCode.OK)
+                        {
+                            res.Content.ReadAsStringAsync().ContinueWith((readTask) =>
+                            {
+                                if (!string.IsNullOrEmpty(readTask.Result))
+                                {
+                                    var doc = new System.Xml.XmlDocument();
+                                    doc.LoadXml(readTask.Result);
+                                    msg = doc.GetElementsByTagName("Message")[0].InnerText;
+                                    log.Debug("XStorage Aliyun：" + msg);
+                                }
+                            }).Wait();
+                        }
+                    }).Wait();
+                    message = msg;
+                    return res;
+                }
+            }
+            /// <summary>
+            /// FormAPI参数
+            /// </summary>
+            /// <param name="expire">过期时间（单位：秒）</param>
+            /// <param name="max">文件最大大小</param>
+            /// <returns></returns>
+            public String formApi(int expire = 5400, int max = 200)
+            {
+                return formApi(null, expire, max);
+            }
+            /// <summary>
+            /// FormAPI参数
+            /// </summary>
+            /// <param name="dir">上传目录</param>
+            /// <param name="expire">过期时间（单位：秒）</param>
+            /// <param name="max">文件最大大小（单位：M）</param>
+            /// <returns></returns>
+            public String formApi(string dir, int expire = 5400, int max = 200)
+            {
+                if (isUsing)
+                {
+                    max = max * 1024 * 1024;
+                    if (string.IsNullOrEmpty(dir))
+                    {
+                        dir = DateTools.Format("yyyyMM/MMdd/");
+                    }
+                    else
+                    {
+                        if (dir.StartsWith("/"))
+                        {
+                            dir = dir.TrimStart('/');
+                        }
+                        if (!dir.EndsWith("/"))
+                        {
+                            dir = dir + "/";
+                        }
+                    }
+                    var json = "{\"expiration\":\"" + DateTime.UtcNow.AddSeconds(expire).ToString("yyyy-MM-ddTHH:mm:ssZ") + "\",\"conditions\":[[\"content-length-range\", 0, " + max + "],[\"starts-with\",\"$key\",\"" + dir + "\"]]}";
+                    var policy = Encryptor.Base64Encrypt(json);
+                    var signature = System.Convert.ToBase64String(Encryptor.GetHMACSHA1(policy, ossaccesskeySecret));
+                    var host = ossdomain.IndexOf("://") < 0 ? "//" + ossdomain : ossdomain;
+                    return Json.ToString(new { to = "oss", host = string.IsNullOrEmpty(XStorageUrl) ? host : XStorageUrl, ossdomain = host, ossaccesskeyid, dir, policy, signature });
+                }
+                return "";
+            }
+            /// <summary>
+            /// 上传文件
+            /// </summary>
+            /// <param name="path"></param>
+            /// <param name="data"></param>
+            /// <param name="message"></param>
+            /// <returns></returns>
+            public Boolean writeFile(string path, byte[] data, out string message)
+            {
+                message = "";
+                try
+                {
+                    if (isUsing)
+                    {
+                        var resp = newWorker("PUT", path, data, null, out message);
+                        if (resp.StatusCode == System.Net.HttpStatusCode.OK)
+                        {
+                            return true;
+                        }
+                    }
+                }
+                catch (Exception ex) { message = "上传异常：" + ex.Message; }
+                return false;
+            }
+
+
+            /// <summary>
+            /// FormAPI参数
+            /// </summary>
+            /// <param name="expire">过期时间（单位：秒）</param>
+            /// <param name="max">文件最大大小</param>
+            /// <returns></returns>
+            public static String FormApi(int expire = 5400, int max = 200)
+            {
+                return instance.formApi(null, expire, max);
+            }
+            /// <summary>
+            /// FormAPI参数
+            /// </summary>
+            /// <param name="dir">上传目录</param>
+            /// <param name="expire">过期时间（单位：秒）</param>
+            /// <param name="max">文件最大大小（单位：M）</param>
+            /// <returns></returns>
+            public static String FormApi(string dir, int expire = 5400, int max = 200)
+            {
+                return instance.formApi(dir, expire, max);
+            }
+            /// <summary>
+            /// 上传文件
+            /// </summary>
+            /// <param name="path"></param>
+            /// <param name="data"></param>
+            /// <returns></returns>
+            public static bool WriteFile(string path, byte[] data)
+            {
+                return instance.writeFile(path, data, out _);
+            }
+            /// <summary>
+            /// 是否启用
+            /// </summary>
+            public static Boolean Using
+            {
+                get
+                {
+                    return instance.isUsing;
+                }
+            }
+        }
+        /// <summary>
+        /// QCloud设置
+        /// </summary>
+        public class QCloud
+        {
+            private static QCloud instance = new QCloud();
+            private String bucket = null;
+            private String cosdomain = null;
+            private String cosaccesskeyid = null;
+            private String cosaccesskeySecret = null;
+            /// <summary>
+            /// 
+            /// </summary>
+            public QCloud()
+            {
+                bucket = Config.GetSetting("CosBucket");
+                cosdomain = Config.GetSetting("CosDomain");
+                cosaccesskeyid = Config.GetSetting("CosAccessKeyId");
+                cosaccesskeySecret = Config.GetSetting("CosAccessKeySecret");
+            }
+            /// <summary>
+            /// 
+            /// </summary>
+            public QCloud(String bucket, String domain, String accesskeyid, String accesskeySecret)
+            {
+                this.bucket = bucket;
+                cosdomain = domain;
+                cosaccesskeyid = accesskeyid;
+                cosaccesskeySecret = accesskeySecret;
+            }
+
+            /// <summary>
+            /// 是否启用
+            /// </summary>
+            public Boolean isUsing
+            {
+                get
+                {
+                    if (string.IsNullOrEmpty(bucket) || string.IsNullOrEmpty(cosaccesskeyid) || string.IsNullOrEmpty(cosaccesskeyid) || string.IsNullOrEmpty(cosaccesskeySecret))
+                    {
+                        return false;
+                    }
+                    else
+                    {
+                        return true;
+                    }
+                }
+            }
+            /// <summary>
+            /// 执行一个新任务
+            /// </summary>
+            /// <param name="method"></param>
+            /// <param name="path"></param>
+            /// <param name="postData"></param>
+            /// <param name="headers"></param>
+            /// <param name="message"></param>
+            /// <returns></returns>
+            public HttpResponseMessage newWorker(string method, string path, byte[] postData, Hashtable headers, out string message)
+            {
+                using (var client = new HttpClient())
+                {
+                    var host = cosdomain.IndexOf("://") < 0 ? "https://" + cosdomain : cosdomain;
+                    var request = new HttpRequestMessage(new HttpMethod(method), host + path);
+                    if (postData != null)
+                    {
+                        request.Content = new StreamContent(new MemoryStream(postData));
+                    }
+                    if (headers == null)
+                    {
+                        headers = new Hashtable();
+                    }
+                    var date = DateTools.ConvertToGMT();
+                    var contentType = Wlniao.MimeMapping.GetMimeMapping(path);
+                    headers.Add("Date", date);
+                    headers.Add("Host", cosdomain);
+                    request.Content.Headers.ContentMD5 = MD5.Create().ComputeHash(postData);
+                    request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+                    request.Content.Headers.ContentLength = postData.Length;
+
+                    var kvList = new List<KeyValuePair<String, String>>();
+                    if (path.IndexOf('?') > 0)
+                    {
+                        var param = path.Substring(path.IndexOf('?') + 1);
+                        foreach (var kvs in param.SplitBy("&"))
+                        {
+                            var kv = kvs.SplitBy("=");
+                            if (kv.Length == 1)
+                            {
+                                kvList.Add(new KeyValuePair<string, string>(strUtil.UrlEncodeSymbol(kv[0].ToLower()), ""));
+                            }
+                            else if (kv.Length == 2)
+                            {
+                                kvList.Add(new KeyValuePair<string, string>(strUtil.UrlEncodeSymbol(kv[0].ToLower()), strUtil.UrlEncodeSymbol(kv[1])));
+                            }
+                        }
+                    }
+
+
+                    var hdList = new List<KeyValuePair<String, String>>();
+                    foreach (DictionaryEntry kv in headers)
+                    {
+                        hdList.Add(new KeyValuePair<string, string>(strUtil.UrlEncodeSymbol(kv.Key.ToString().ToLower()), strUtil.UrlEncodeSymbol(kv.Value.ToString())));
+                    }
+
+
+                    var urlParamList = "";
+                    var httpParameters = "";
+                    foreach (var kv in kvList.OrderBy(o => o.Key).ToList())
+                    {
+                        if (string.IsNullOrEmpty(urlParamList))
+                        {
+                            urlParamList = kv.Key;
+                            httpParameters = kv.Key + "=" + kv.Value;
+                        }
+                        else
+                        {
+                            urlParamList += ";" + kv.Key;
+                            httpParameters += "&" + kv.Key + "=" + kv.Value;
+                        }
+                    }
+
+                    var headerList = "";
+                    var httpHeaders = "";
+                    foreach (var kv in hdList.OrderBy(o => o.Key).ToList())
+                    {
+                        if (string.IsNullOrEmpty(headerList))
+                        {
+                            headerList = kv.Key;
+                            httpHeaders = kv.Key + "=" + kv.Value;
+                        }
+                        else
+                        {
+                            headerList += ";" + kv.Key;
+                            httpHeaders += "&" + kv.Key + "=" + kv.Value;
+                        }
+                    }
+
+
+                    var keytime = (XCore.NowUnix - 10) + ";" + (XCore.NowUnix + 3590);
+                    var signKey = Encryptor.GetHMACSHA1String(keytime, cosaccesskeySecret);
+                    var contentMd5 = System.Convert.ToBase64String(request.Content.Headers.ContentMD5);
+                    var httpString = method.ToLower() + '\n' + path + '\n' + httpParameters + '\n' + httpHeaders + '\n';
+                    var stringToSign = "sha1\n" + keytime + '\n' + Encryptor.GetSHA1(httpString).ToLower() + '\n';
+                    var signature = Encryptor.GetHMACSHA1String(stringToSign, signKey);
+                    var authorization = "q-sign-algorithm=sha1"
+                        + "&q-ak=" + cosaccesskeyid
+                        + "&q-sign-time=" + keytime
+                        + "&q-key-time=" + keytime
+                        + "&q-header-list=" + headerList
+                        + "&q-url-param-list=" + urlParamList
+                        + "&q-signature=" + signature;
+
+                    headers.Add("Authorization", authorization);
+                    foreach (DictionaryEntry kv in headers)
+                    {
+                        request.Headers.TryAddWithoutValidation(kv.Key.ToString(), kv.Value.ToString());
+                    }
+                    var msg = "";
+                    var res = new HttpResponseMessage() { StatusCode = System.Net.HttpStatusCode.InternalServerError };
+                    client.SendAsync(request).ContinueWith((requestTask) =>
+                    {
+                        res = requestTask.Result;
+                        if (res.StatusCode != System.Net.HttpStatusCode.OK)
+                        {
+                            res.Content.ReadAsStringAsync().ContinueWith((readTask) =>
+                            {
+                                if (!string.IsNullOrEmpty(readTask.Result))
+                                {
+                                    var doc = new System.Xml.XmlDocument();
+                                    doc.LoadXml(readTask.Result);
+                                    msg = doc.GetElementsByTagName("Message")[0].InnerText;
+                                    log.Debug("XStorage QCloud：" + msg);
+                                }
+                            }).Wait();
+                        }
+                    }).Wait();
+                    message = msg;
+                    return res;
+                }
+            }
+            /// <summary>
+            /// FormAPI参数
+            /// </summary>
+            /// <param name="expire">过期时间（单位：秒）</param>
+            /// <param name="max">文件最大大小</param>
+            /// <returns></returns>
+            public String formApi(int expire = 5400, int max = 200)
+            {
+                return formApi(null, expire, max);
+            }
+            /// <summary>
+            /// FormAPI参数
+            /// </summary>
+            /// <param name="expire">过期时间（单位：秒）</param>
+            /// <param name="max">文件最大大小（单位：M）</param>
+            /// <param name="dir">上传目录</param>
+            /// <returns></returns>
+            public String formApi(string dir, int expire = 5400, int max = 200)
+            {
+                if (isUsing)
+                {
+                    max = max * 1024 * 1024;
+                    if (string.IsNullOrEmpty(dir))
+                    {
+                        dir = DateTools.Format("yyyyMM/MMdd/");
+                    }
+                    else
+                    {
+                        if (dir.StartsWith("/"))
+                        {
+                            dir = dir.TrimStart('/');
+                        }
+                        if (!dir.EndsWith("/"))
+                        {
+                            dir = dir + "/";
+                        }
+                    }
+                    var keytime = XCore.NowUnix + ";" + (XCore.NowUnix + expire);
+                    var json = "{\"expiration\":\"" + DateTime.UtcNow.AddSeconds(expire).ToString("yyyy-MM-ddTHH:mm:ssZ") + "\",\"conditions\":[[\"content-length-range\", 0, " + max + "],[\"starts-with\",\"$key\",\"" + dir + "\"],{\"q-sign-algorithm\":\"sha1\"},{\"q-ak\":\"" + cosaccesskeyid + "\"},{\"q-sign-time\":\"" + keytime + "\"}]}";
+                    var policy = Encryptor.Base64Encrypt(json);
+                    var stringToSign = Encryptor.GetSHA1(json).ToLower();
+                    var signKey = Encryptor.GetHMACSHA1String(keytime, cosaccesskeySecret);
+                    var signature = Encryptor.GetHMACSHA1String(stringToSign, signKey);
+                    var host = cosdomain.IndexOf("://") < 0 ? "//" + cosdomain : cosdomain;
+                    return Json.ToString(new { to = "cos", host = string.IsNullOrEmpty(XStorageUrl) ? host : XStorageUrl, domain = host, keytime = keytime, secretid = cosaccesskeyid, dir, max, policy, signature });
+                }
+                return "";
+            }
+
+
+            /// <summary>
+            /// 上传文件
+            /// </summary>
+            /// <param name="path"></param>
+            /// <param name="data"></param>
+            /// <param name="message"></param>
+            /// <returns></returns>
+            public Boolean writeFile(string path, byte[] data, out string message)
+            {
+                message = "";
+                try
+                {
+                    if (isUsing)
+                    {
+                        var resp = newWorker("PUT", path, data, null, out message);
+                        if (resp.StatusCode == System.Net.HttpStatusCode.OK)
+                        {
+                            return true;
+                        }
+                    }
+                }
+                catch (Exception ex) { message = "上传异常：" + ex.Message; }
+                return false;
+            }
+
+
+            /// <summary>
+            /// 是否启用
+            /// </summary>
+            public static Boolean Using
+            {
+                get
+                {
+                    return instance.isUsing;
+                }
+            }
+            /// <summary>
+            /// FormAPI参数
+            /// </summary>
+            /// <param name="expire">过期时间（单位：秒）</param>
+            /// <param name="max">文件最大大小</param>
+            /// <returns></returns>
+            public static String FormApi(int expire = 5400, int max = 200)
+            {
+                return instance.formApi(null, expire, max);
+            }
+            /// <summary>
+            /// FormAPI参数
+            /// </summary>
+            /// <param name="expire">过期时间（单位：秒）</param>
+            /// <param name="max">文件最大大小（单位：M）</param>
+            /// <param name="dir">上传目录</param>
+            /// <returns></returns>
+            public static String FormApi(string dir, int expire = 5400, int max = 200)
+            {
+                return instance.formApi(dir, expire, max);
+            }
+            /// <summary>
+            /// 上传文件
+            /// </summary>
+            /// <param name="path"></param>
+            /// <param name="data"></param>
+            /// <returns></returns>
+            public static bool WriteFile(string path, byte[] data)
+            {
+                return instance.writeFile(path, data, out _);
+            }
         }
     }
 }

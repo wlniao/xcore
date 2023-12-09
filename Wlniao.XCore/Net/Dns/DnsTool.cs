@@ -2,6 +2,8 @@
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
+
 namespace Wlniao.Net.Dns
 {
     /// <summary>
@@ -42,7 +44,12 @@ namespace Wlniao.Net.Dns
         {
             if (Text.StringUtil.IsIP(ServerIPorHost))
             {
-                serverIPs = new IPAddress[] { IPAddress.Parse(ServerIPorHost) };
+                var serverIP = IPAddress.Parse(ServerIPorHost);
+                if (serverIP.IsIPv4MappedToIPv6)
+                {
+                    serverIP = serverIP.MapToIPv4();
+                }
+                serverIPs = new IPAddress[] { serverIP };
             }
             else
             {

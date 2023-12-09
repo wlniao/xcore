@@ -43,28 +43,68 @@ namespace Wlniao
             {
                 dic.Add(key, value);
             }
-        }
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="dic"></param>
-        /// <param name="key"></param>
-        /// <param name="value"></param>
-        public static void TryAdd(this Dictionary<string, object> dic, string key, object value)
-        {
-            if (dic != null && !dic.ContainsKey(key))
-            {
-                dic.Add(key, value);
-            }
-        }
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="dic"></param>
-        /// <param name="key"></param>
-        /// <param name="Default"></param>
-        /// <returns></returns>
-        public static string GetString(this Dictionary<string, string> dic, string key, string Default = "")
+		}
+		/// <summary>
+		/// 
+		/// </summary>
+		/// <param name="dic"></param>
+		/// <param name="key"></param>
+		/// <param name="value"></param>
+		public static void TryAdd(this Dictionary<string, object> dic, string key, object value)
+		{
+			if (dic != null && !dic.ContainsKey(key))
+			{
+				dic.Add(key, value);
+			}
+		}
+		/// <summary>
+		/// 
+		/// </summary>
+		/// <param name="dic"></param>
+		/// <param name="key"></param>
+		/// <param name="value"></param>
+		public static void PutValue(this Dictionary<string, string> dic, string key, string value)
+		{
+			if (dic != null)
+			{
+				if (dic.ContainsKey(key))
+				{
+					dic[key] = value;
+				}
+				else
+				{
+					dic.Add(key, value);
+				}
+			}
+		}
+		/// <summary>
+		/// 
+		/// </summary>
+		/// <param name="dic"></param>
+		/// <param name="key"></param>
+		/// <param name="value"></param>
+		public static void PutValue(this Dictionary<string, object> dic, string key, object value)
+		{
+			if (dic != null)
+			{
+                if(dic.ContainsKey(key))
+                {
+                    dic[key] = value;
+                }
+                else
+				{
+					dic.Add(key, value);
+				}
+			}
+		}
+		/// <summary>
+		/// 
+		/// </summary>
+		/// <param name="dic"></param>
+		/// <param name="key"></param>
+		/// <param name="Default"></param>
+		/// <returns></returns>
+		public static string GetString(this Dictionary<string, string> dic, string key, string Default = "")
         {
             if (dic != null && dic.ContainsKey(key))
             {
@@ -92,6 +132,37 @@ namespace Wlniao
             {
                 return Default;
             }
+        }
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="dic"></param>
+        /// <param name="key"></param>
+        /// <returns></returns>
+        public static T GetValue<T>(this Dictionary<string, object> dic, string key)
+        {
+            return dic.GetValue<T>(key, default(T));
+        }
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="dic"></param>
+        /// <param name="key"></param>
+        /// <param name="Default"></param>
+        /// <returns></returns>
+        public static T GetValue<T>(this Dictionary<string, object> dic, string key, T Default)
+        {
+            if (dic != null && dic.ContainsKey(key))
+            {
+                try
+                {
+                    var json = Json.ToString(dic[key]);
+                    return Json.ToObject<T>(json);
+                }
+                catch { }
+            }
+            return Default;
         }
         /// <summary>
         /// 
@@ -209,6 +280,42 @@ namespace Wlniao
         public static float GetFloat(this Dictionary<string, object> dic, string key, double defaultValue = 0)
         {
             return (float)dic.GetDouble(key, defaultValue);
+        }
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="dic"></param>
+        /// <param name="key"></param>
+        /// <param name="defaultValue"></param>
+        /// <returns></returns>
+        public static long GetInt64(this Dictionary<string, object> dic, string key, long defaultValue = 0)
+        {
+            if (dic != null && dic.ContainsKey(key))
+            {
+                return Convert.ToLong(dic[key]);
+            }
+            else
+            {
+                return defaultValue;
+            }
+        }
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="dic"></param>
+        /// <param name="key"></param>
+        /// <param name="defaultValue"></param>
+        /// <returns></returns>
+        public static long GetInt64(this Dictionary<string, string> dic, string key, long defaultValue = 0)
+        {
+            if (dic != null && dic.ContainsKey(key))
+            {
+                return Convert.ToLong(dic[key] ?? "" + defaultValue);
+            }
+            else
+            {
+                return defaultValue;
+            }
         }
         /// <summary>
         /// 

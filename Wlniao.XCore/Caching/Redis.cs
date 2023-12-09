@@ -20,9 +20,18 @@
 
 ===============================================================================*/
 using System;
+using System.Net;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Sockets;
+using System.Runtime.InteropServices.JavaScript;
 using System.Text;
+using Wlniao.Handler;
+using Wlniao.Net;
+using Wlniao.Runtime;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Unicode;
 
 namespace Wlniao.Caching
 {
@@ -31,98 +40,128 @@ namespace Wlniao.Caching
     /// </summary>
     public class Redis
     {
-        internal static string _host = Config.GetSetting("WLN_REDIS_HOST");
-        internal static string _pass = Config.GetSetting("WLN_REDIS_PASS");
-        internal static int _port = cvt.ToInt(Config.GetSetting("WLN_REDIS_PORT"));
-        internal static bool CanUse()
+        private static int _canuse = 0;
+        private static object _lock = new { };
+        private static RedisClient _instance = null;
+        /// <summary>
+        /// 使用的数据库序号
+        /// </summary>
+        public static int Select = cvt.ToInt(Config.GetConfigs("WLN_REDIS_DB"));
+        /// <summary>
+        /// 判断Redis缓存是否可用
+        /// </summary>
+        internal static bool CanUse
         {
-            if (string.IsNullOrEmpty(_host))
+            get
             {
-                return false;
+                if (_canuse == 0 && Instance == null)
+                {
+                    return _canuse > 0;
+                }
+                else
+                {
+                    return true;
+                }
             }
-            return true;
         }
-        private static List<RedisClient> clients = new List<RedisClient>();
+        /// <summary>
+        /// 下次尝试链接时间
+        /// </summary>
+        private static DateTime nextconnect = DateTime.MinValue;
 
-
+        /// <summary>
+        /// 数据库链接字符串
+        /// </summary>
+        public static RedisClient Instance
+        {
+            get
+            {
+                if(_instance == null)
+                {
+                    lock (_lock)
+                    {
+                        try
+                        {
+                            _canuse = -1;
+                            var connstr = Config.GetConfigs("WLN_REDIS");
+                            if (string.IsNullOrEmpty(connstr))
+                            {
+                                var host = Config.GetConfigs("WLN_REDIS_HOST");
+                                var pass = Config.GetConfigs("WLN_REDIS_PASS");
+                                var port = cvt.ToInt(Config.GetConfigs("WLN_REDIS_PORT", "6379"));
+                                if (port > 0 && port < 65535 && !string.IsNullOrEmpty(host))
+                                {
+                                    _canuse = 1;
+                                    _instance = new RedisClient(new DnsEndPoint(host, port), pass);
+                                    _instance.SelectDB = Select;
+                                }
+                            }
+                            else
+                            {
+                                UseConnStr(connstr);
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            throw new Exception("Redis connection configuration error: " + ex.Message);
+                        }
+                    }
+                }
+                return _instance;
+            }
+            set
+            {
+                _instance = value;
+                _canuse = value == null || value.EndPointList.Count == 0 ? -1 : 1;
+            }
+        }
+        /// <summary>
+        /// 应用连接字符串
+        /// </summary>
+        /// <param name="connstr"></param>
+        internal static void UseConnStr(string connstr)
+        {
+            var args = connstr.SplitBy(",");
+            foreach (var item in args)
+            {
+                if (_instance == null)
+                {
+                    _instance = new RedisClient();
+                    _instance.SelectDB = Select;
+                }
+                var arg = item.Trim();
+                if (arg.StartsWith("password="))
+                {
+                    _instance.Password = arg.Substring(arg.IndexOf('=') + 1);
+                }
+                else if (arg.StartsWith("username="))
+                {
+                    _instance.Username = arg.Substring(arg.IndexOf('=') + 1);
+                }
+                else
+                {
+                    var ips = arg.SplitBy(":");
+                    _canuse = 1;
+                    _instance.AddEndPoint(new DnsEndPoint(ips[0], ips.Length == 2 ? int.Parse(ips[1]) : 6379));
+                }
+            }
+        }
         /// <summary>
         /// 
         /// </summary>
         /// <param name="key"></param>
-        /// <param name="value"></param>
-        /// <param name="expire"></param>
-        public static Boolean Set(String key, String value, Int32 expire)
-        {
-            if (expire > 0)
-            {
-                return rltToBool(SetByPipeline(key, value, expire));
-            }
-            return rltToBool(SendCmd(RedisCommand.Set, key, value));
-        }
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <typeparam name="T"></typeparam>
-        /// <param name="key"></param>
-        /// <param name="obj"></param>
-        /// <param name="expire"></param>
         /// <returns></returns>
-        public static Boolean Set<T>(String key, T obj, Int32 expire)
+        public static string Get(string key)
         {
-            var value = Encryptor.Base64Encrypt(Json.ToString(obj));
-            return Set(key, value, expire);
-        }
-
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="key"></param>
-        public static Boolean Del(String key)
-        {
-            var rlt = SendCmd(RedisCommand.Del, key);
-            if (!string.IsNullOrEmpty(rlt))
+            try
             {
-                var lines = rlt.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                if (lines.Length > 0)
-                {
-                    if (lines[0].StartsWith(":") && cvt.ToInt(lines[0].Substring(1)) > 0)
-                    {
-                        return true;
-                    }
-                }
+                return Instance.Get(key);
             }
-            return false;
-        }
-
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="key"></param>
-        public static Boolean Exists(String key)
-        {
-            var rlt = SendCmd(RedisCommand.Exists, key);
-            if (!string.IsNullOrEmpty(rlt))
+            catch (Exception ex)
             {
-                var lines = rlt.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                if (lines.Length > 0)
-                {
-                    if (lines[0].StartsWith(":") && cvt.ToInt(lines[0].Substring(1)) > 0)
-                    {
-                        return true;
-                    }
-                }
+                log.Topic("xcore", "Caching.Redis.Get => " + ex.Message);
             }
-            return false;
-        }
-
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="key"></param>
-        public static String Get(String key)
-        {
-            var rlt = SendCmd(RedisCommand.Get, key);
-            return rltToStr(rlt);
+            return "";
         }
         /// <summary>
         /// 
@@ -135,63 +174,12 @@ namespace Wlniao.Caching
             var str = Get(key);
             if (!string.IsNullOrEmpty(str))
             {
-                return Json.ToObject<T>(Encryptor.Base64Decrypt(str));
+                return JsonSerializer.Deserialize<T>(str, new JsonSerializerOptions
+                {
+                    Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) //Json序列化的时候对中文进行处理
+                });
             }
             return default(T);
-        }
-
-
-        private static RedisClient GetClient()
-        {
-            lock (clients)
-            {
-                RedisClient client = null;
-                var i = 0;
-                for (; i < clients.Count; i++)
-                {
-                    if (clients[i].CanUse)
-                    {
-                        client = clients[i];
-                        client.Use();
-                        break;
-                    }
-                    else if (clients[i].Socket == null || !clients[i].Socket.Connected)
-                    {
-                        clients.Remove(client);
-                    }
-                }
-                if (client == null && !string.IsNullOrEmpty(_host))
-                {
-                    client = new RedisClient(_host, _port == 0 ? 6379 : _port);
-                    client.Connect();
-                    if (!string.IsNullOrEmpty(_pass))
-                    {
-                        var _rlt = client.SendCommand(RedisCommand.Auth, _pass);
-                        if (!rltToBool(_rlt))
-                        {
-                            log.Fatal("Redis Password Is Error[" + i + "]!");
-                            return null;
-                        }
-                    }
-                    client.Use();
-                    clients.Add(client);
-                }
-                return client;
-            }
-        }
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="cmd"></param>
-        /// <param name="args"></param>
-        public static String SendCmd(RedisCommand cmd, params string[] args)
-        {
-            var client = GetClient();
-            if (client == null)
-            {
-                return "";
-            }
-            return client.SendCommand(cmd, args);
         }
 
         /// <summary>
@@ -200,330 +188,94 @@ namespace Wlniao.Caching
         /// <param name="key"></param>
         /// <param name="value"></param>
         /// <param name="expire"></param>
-        public static String SetByPipeline(String key,String value, Int32 expire)
+        public static Boolean Set(String key, Byte[] value, Int32 expire)
         {
-            var client = GetClient();
-            if (client == null)
+            try
             {
-                return "";
+                return Instance.Set(key, value, expire);
             }
-            return client.SetByPipeline(key, value, expire);
-        }
-
-        #region 基础方法
-        private static Boolean rltToBool(String rlt)
-        {
-            if (!string.IsNullOrEmpty(rlt) && rlt.StartsWith("+OK"))
+            catch (XCoreException ex)
             {
-                return true;
+                log.Topic("xcore", ex.Message);
+            }
+            catch (Exception ex)
+            {
+                log.Topic("xcore", "Caching.Redis.Set => " + ex.Message);
             }
             return false;
         }
-        private static String rltToStr(String rlt)
-        {
-            if (!string.IsNullOrEmpty(rlt))
-            {
-                var lines = rlt.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                if (lines.Length > 1)
-                {
-                    if (lines[1].StartsWith("+OK"))
-                    {
-                        lines[1] = lines[1].Substring(3);
-                    }
-                    return lines[1];
-                }
-            }
-            return "";
-        }
-        #endregion
-
-
         /// <summary>
-        /// Redis客户端
+        /// 
         /// </summary>
-        public class RedisClient
+        /// <param name="key"></param>
+        /// <param name="value"></param>
+        /// <param name="expire"></param>
+        public static Boolean Set(String key, String value, Int32 expire)
         {
-            /// <summary>
-            /// Redis服务地址
-            /// </summary>
-            private System.Net.IPAddress HostIP = null;
-            /// <summary>
-            /// Redis服务端口号
-            /// </summary>
-            private int Port = 6379;
-            /// <summary>
-            /// Socket 是否正在使用 Nagle 算法。
-            /// </summary>
-            private bool NoDelaySocket = false;
-            private bool Using = false;
-
-
-            //通信socket
-            private Socket socket;
-            /// <summary>
-            /// 客户端是否可用
-            /// </summary>
-            public bool CanUse
+            return Set(key, UTF8Encoding.UTF8.GetBytes(value), expire);
+        }
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="key"></param>
+        /// <param name="obj"></param>
+        /// <param name="expire"></param>
+        /// <returns></returns>
+        public static Boolean Set<T>(String key, T obj, Int32 expire)
+        {
+            return Set(key, JsonSerializer.Serialize(obj, new JsonSerializerOptions
             {
-                get
-                {
-                    if (!Using && socket != null && socket.Connected)
-                    {
-                        return true;
-                    }
-                    return false;
-                }
-            }
-            /// <summary>
-            /// 客户端Socket
-            /// </summary>
-            public Socket Socket
-            {
-                get
-                {
-                    return socket;
-                }
-            }
-            /// <summary>
-            /// 
-            /// </summary>
-            public void Use()
-            {
-                Using = true;
-            }
-            //接收字节数组
-            private byte[] ReceiveBuffer;
-            /// <summary>
-            /// 
-            /// </summary>
-            /// <param name="host"></param>
-            /// <param name="port"></param>
-            /// <param name="nagle"></param>
-            public RedisClient(String host = "127.0.0.1", Int32 port = 6379, Boolean nagle = false)
-            {
-                if (strUtil.IsIP(host))
-                {
-                    HostIP = System.Net.IPAddress.Parse(host);
-                }
-                else
-                {
-                    HostIP = System.Net.Dns.GetHostAddresses(host)[0].MapToIPv4();
-                }
-                Port = port;
-                NoDelaySocket = nagle;
-            }
-            /// <summary>
-            /// 链接服务器
-            /// </summary>
-            public void Connect()
-            {
-                if (socket != null && socket.Connected)
-                {
-                    return;
-                }
-                else if (socket == null)
-                {
-                    socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)
-                    {
-                        NoDelay = NoDelaySocket
-                    };
-                }
-                socket.Connect(HostIP, Port);
-                if (socket.Connected)
-                {
-                    return;
-                }
-            }
-            /// <summary>
-            /// 创建事务
-            /// </summary>
-            public void Multi()
-            {
-                SendCommand(RedisCommand.Multi, new string[] { }, true);
-            }
-            /// <summary>
-            /// 执行事务
-            /// </summary>
-            /// <returns></returns>
-            public string Exec()
-            {
-                return SendCommand(RedisCommand.Exec, new string[] { }, false);
-            }
-            /// <summary>
-            /// 
-            /// </summary>
-            /// <param name="key"></param>
-            /// <param name="value"></param>
-            /// <param name="second"></param>
-            /// <returns></returns>
-            public string SetByPipeline(string key, string value, int second)
-            {
-                this.Multi();
-                this.AddCommand(RedisCommand.Set, key, value);
-                this.AddCommand(RedisCommand.Expire, key, second.ToString());
-                return this.Exec();
-            }
-            /// <summary>
-            /// 添加命令
-            /// </summary>
-            /// <param name="command"></param>
-            /// <param name="args"></param>
-            /// <returns></returns>
-            public string AddCommand(RedisCommand command, params string[] args)
-            {
-                return SendCommand(command, args, true);
-            }
-            /// <summary>
-            /// 发送命令
-            /// </summary>
-            /// <param name="command"></param>
-            /// <param name="args"></param>
-            /// <returns></returns>
-            public string SendCommand(RedisCommand command, params string[] args)
-            {
-                return SendCommand(command, args, false);
-            }
-            /// <summary>
-            /// 
-            /// </summary>
-            /// <param name="command"></param>
-            /// <param name="args"></param>
-            /// <param name="keepConnect"></param>
-            /// <returns></returns>
-            public string SendCommand(RedisCommand command, string[] args, bool keepConnect = false)
-            {
-                try
-                {
-                    //请求头部格式， *<number of arguments>\r\n
-                    const string headstr = "*{0}\r\n";
-                    //参数信息       $<number of bytes of argument N>\r\n<argument data>\r\n
-                    const string bulkstr = "${0}\r\n{1}\r\n";
-
-                    var sb = new StringBuilder();
-                    sb.AppendFormat(headstr, args.Length + 1);
-                    var cmd = command.ToString();
-                    sb.AppendFormat(bulkstr, cmd.Length, cmd);
-                    foreach (var arg in args)
-                    {
-                        sb.AppendFormat(bulkstr, arg.Length, arg);
-                    }
-                    socket.Send(Encoding.UTF8.GetBytes(sb.ToString()));
-                    ReceiveBuffer = new byte[65536];
-                    if (command == RedisCommand.Get)
-                    {
-                        var total = 0;
-                        var length = 0;
-                        while (true)
-                        {
-                            try
-                            {
-                                var rev = new byte[65536];
-                                var temp = socket.Receive(rev, rev.Length, SocketFlags.None);
-                                Buffer.BlockCopy(rev, 0, ReceiveBuffer, total, temp);
-                                total += temp;
-                                if (length == 0)
-                                {
-                                    var line = ReadData().Split(new[] { '$', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)[0];
-                                    length = cvt.ToInt(line);
-                                    if (length > 60000)
-                                    {
-                                        ReceiveBuffer = new byte[length + 1000];
-                                        Buffer.BlockCopy(rev, 0, ReceiveBuffer, 0, temp);
-                                    }
-                                }
-                                if (total >= length)
-                                {
-                                    break;
-                                }
-                            }
-                            catch { break; }
-                        }
-                    }
-                    else
-                    {
-                        socket.Receive(ReceiveBuffer);
-                    }
-                    var data = ReadData();
-                    if (!keepConnect)
-                    {
-                        Using = false;
-                    }
-                    return data;
-                }
-                catch { }
-                Using = false;
-                return null;
-            }
-            /// <summary>
-            /// 发送数据
-            /// </summary>
-            /// <returns></returns>
-            private string ReadData()
-            {
-                var data = Encoding.UTF8.GetString(ReceiveBuffer).Replace("\0", "");
-                if (data[0] == '-')
-                {
-                    //错误消息检查。
-                    //异常处理。
-                    throw new Exception(data);
-                }
-                return data;
-            }
+                Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) //Json序列化的时候对中文进行处理
+            }), expire);
         }
 
         /// <summary>
-        /// Redis命令
+        /// 
         /// </summary>
-        public enum RedisCommand
+        /// <param name="key"></param>
+        public static Boolean KeyDelete(String key)
         {
-            /// <summary>
-            /// 简单密码认证
-            /// </summary>
-            Auth,
-            /// <summary>
-            /// Redis信息
-            /// </summary>
-            Info,
-            /// <summary>
-            /// 添加或更新一个值
-            /// </summary>
-            Set,
-            /// <summary>
-            /// 删除键
-            /// </summary>
-            Del,
-            /// <summary>
-            /// 获取一个key的值
-            /// </summary>
-            Get,
-            /// <summary>
-            /// 查询键
-            /// </summary>
-            Keys,
-            /// <summary>
-            /// 确认一个key是否存在
-            /// </summary>
-            Exists,
-            /// <summary>
-            /// 设置过期时间
-            /// </summary>
-            Expire,
-            /// <summary>
-            /// 标记一个事务块开始
-            /// </summary>
-            Multi,
-            /// <summary>
-            /// 执行所有 MULTI 之后发的命令
-            /// </summary>
-            Exec,
-            /// <summary>
-            /// 将数据同步保存到磁盘
-            /// </summary>
-            Save,
-            /// <summary>
-            /// 将数据异步保存到磁盘
-            /// </summary>
-            BgSave,
+            try
+            {
+                return Instance.KeyDelete(key);
+            }
+            catch (XCoreException ex)
+            {
+                log.Topic("xcore", ex.Message);
+            }
+            catch (Exception ex)
+            {
+                log.Topic("xcore", "Caching.Redis.KeyDelete => " + ex.Message);
+            }
+            return false;
         }
+
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="key"></param>
+        public static Boolean KeyExists(String key)
+        {
+            try
+            {
+                return Instance.KeyExists(key);
+            }
+            catch (XCoreException ex)
+            {
+                log.Topic("xcore", ex.Message);
+            }
+            catch (Exception ex)
+            {
+                log.Topic("xcore", "Caching.Redis.KeyExists => " + ex.Message);
+            }
+            return false;
+
+
+        }
+
+
+
     }
+
 }

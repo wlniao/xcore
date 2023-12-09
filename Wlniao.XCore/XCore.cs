@@ -21,8 +21,10 @@
 ===============================================================================*/
 using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
+using Wlniao.Log;
 
 namespace Wlniao
 {
@@ -32,13 +34,20 @@ namespace Wlniao
     public partial class XCore
     {
         /// <summary>
+        /// 单线程锁
+        /// </summary>
+        public static Object Lock = new object();
+        /// <summary>
+        /// 框架初始化时间
+        /// </summary>
+        internal static DateTime _startup_time = DateTime.Now;
+        /// <summary>
         /// 重新初始化状态
         /// </summary>
         public static void Init()
         {
             Config.Clear();
-            XServer.Common.Init();
-            _level = Log.LogLevel.None;
+            Loger.logLevel = LogLevel.None;
         }
         /// <summary>
         /// 输出系统信息
@@ -67,7 +76,6 @@ namespace Wlniao
                 }
                 else
                 {
-                    Console.SetWindowSize(150, 50);
                     Console.WriteLine("      @@@@@     @@@@@               @@@@+ @@@                ;@,             @@@    @@@               #@;                   '@@@@@@@@@@,       ");
                     Console.WriteLine("       @@@@`     @@@@              `@@@@  @@@                @@@+            @@@    @@@              @@@@#               ,@@@@@@@@@@@@@@@@     ");
                     Console.WriteLine("       +@@@@     +@@@@             @@@@:  @@@                @@@@+           @@@    @@@             +@@@@@`             @@@@@@@@@@@@@@@@@@@.   ");
@@ -91,56 +99,104 @@ namespace Wlniao
                 }
                 Console.ResetColor();
                 Console.WriteLine("");
-                Console.WriteLine("System Name          Wlniao XCore");
-                Console.WriteLine("Version              " + Version);
+                if (!String.IsNullOrEmpty(XServerId))
+                {
+                    Console.WriteLine("XServerId            " + XServerId);
+                }
+                if (!String.IsNullOrEmpty(WebHost))
+                {
+                    Console.WriteLine("Web Host             " + WebHost);
+                }
+                if (!String.IsNullOrEmpty(WebNode))
+                {
+                    Console.WriteLine("Program Node         " + WebNode);
+                }
+                if (!String.IsNullOrEmpty(ProgramVersion))
+                {
+                    Console.WriteLine("Program Version      " + ProgramVersion);
+                }
                 Console.WriteLine("\r\nXCore Runtime:");
-                //Console.WriteLine("    Language         " + lang.GetLang());
-                Console.WriteLine("    XServerId        " + XServerId);
+                Console.WriteLine("    LogType          " + Loger.LogProvider.GetType().Name);
+                Console.WriteLine("    LogLevel         " + Loger.LogLevel.ToString());
+                Console.WriteLine("    Language         " + Runtime.Lang.GetLang());
                 Console.WriteLine("    StartupRoot      " + StartupRoot);
-                Console.WriteLine("    ProgramVersion   " + ProgramVersion);
-                Console.WriteLine("    LogLevel         " + LogLevel.ToString());
-                Console.WriteLine("    Cache            " + (Cache.cType == Caching.CacheType.Redis ? "Redis" : "InMemory"));
+                Console.WriteLine("    StartupTime      " + StartupTime);
+                Console.WriteLine("    PublishTime      " + DateTools.FormatUnix(PublishTime));
+                Console.WriteLine("    Version          " + Version);
                 Console.WriteLine("");
                 Console.WriteLine("\r\nModules:");
                 Console.WriteLine("    OpenApi          Load Finish");
                 Console.WriteLine("    XServer          Load Finish");
                 Console.WriteLine("    HttpEngine       Load Finish");
-                Console.WriteLine("    XCore.Aliyun     Not Found");
-                Console.WriteLine("    PublishTime      " + DateTools.FormatUnix(PublishTime));
-                Console.WriteLine("\r\nInit Use:        " + DateTime.Now.Subtract(StartupTime).TotalMilliseconds.ToString("F2") + "ms");
+                Console.WriteLine("\r\nInit Use:        " + DateTime.Now.Subtract(_startup_time).TotalMilliseconds.ToString("F2") + "ms");
                 Console.WriteLine("");
             }
             catch { }
         }
 
+
         /// <summary>
-        /// HTTPS证书验证
+        /// 内置SSL证书检查服务
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="certificate"></param>
-        /// <param name="chain"></param>
-        /// <param name="sslPolicyErrors"></param>
-        /// <returns></returns>
-        internal static bool ValidateServerCertificate(object sender, X509Certificate certificate, X509Chain chain, SslPolicyErrors sslPolicyErrors)
-        {
-            return true;
-        }
+        public static Func<HttpRequestMessage, X509Certificate2, X509Chain, SslPolicyErrors, bool> ValidateServerCertificate = delegate { return true; };
+        /// <summary>
+        /// 内置SSL证书检查服务
+        /// </summary>
+        public static Func<HttpRequestMessage, X509Certificate2, X509Chain, SslPolicyErrors, bool> ServerCertificateCustomValidationCallback = ValidateServerCertificate;
         /// <summary>
         /// 关闭服务端SSL证书检查
         /// </summary>
         public static void CloseServerCertificateValidation()
         {
-            System.Net.ServicePointManager.ServerCertificateValidationCallback = new System.Net.Security.RemoteCertificateValidationCallback(ValidateServerCertificate);
+            XCore.ServerCertificateCustomValidationCallback = delegate { return true; };
+            System.Net.ServicePointManager.ServerCertificateValidationCallback = new System.Net.Security.RemoteCertificateValidationCallback(delegate { return true; });
         }
 
         #region 系统信息
+        private static Int64 nowUnix = 0;
+        private static String startupTime = null;
         private static String startupRoot = null;
         private static String _XServerId = null;
         private static String _XServerIP = null;
+        private static String _WebNode = null;
+        private static String _WebHost = null;
+        /// <summary>
+        /// 当前系统Unix时间戳
+        /// </summary>
+        public static Int64 NowUnix
+        {
+            get
+            {
+                if (nowUnix == 0)
+                {
+                    nowUnix = 1;
+                    nowUnix = DateTools.GetUnix();
+                    System.Threading.Tasks.Task.Run(() =>
+                    {
+                        while (true)
+                        {
+                            System.Threading.Tasks.Task.Delay(1000).Wait();
+                            nowUnix = DateTools.GetUnix();
+                        }
+                    });
+                }
+                return nowUnix;
+            }
+        }
         /// <summary>
         /// 程序启动时间
         /// </summary>
-        public static DateTime StartupTime = DateTime.Now;
+        public static string StartupTime
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(startupTime))
+                {
+                    startupTime = DateTools.Format();
+                }
+                return startupTime;
+            }
+        }
         /// <summary>
         /// 程序启动路径，默认为 /
         /// </summary>
@@ -150,14 +206,14 @@ namespace Wlniao
             {
                 if (string.IsNullOrEmpty(startupRoot))
                 {
-                    startupRoot = Config.GetEnvironment("WLN_STARTUP_ROOT");
-                    if (string.IsNullOrEmpty(startupRoot))
-                    {
-                        startupRoot = System.IO.Directory.GetCurrentDirectory();
-                    }
+                    //startupRoot = Config.GetConfigs("WLN_STARTUP_ROOT");
+                    //if (string.IsNullOrEmpty(startupRoot))
+                    //{
+                    //    startupRoot = System.IO.Directory.GetCurrentDirectory();
+                    //}
+                    startupRoot = Config.GetEnvironment("WLN_STARTUP_ROOT", System.IO.Directory.GetCurrentDirectory());
                     if (startupRoot.IndexOf('/') >= 0)
                     {
-                        Runtime.SysInfo.IsLinux = true;
                         if (startupRoot.IndexOf("/bin") > 0)
                         {
                             startupRoot = startupRoot.Substring(0, startupRoot.IndexOf("/bin") + 1);
@@ -169,7 +225,6 @@ namespace Wlniao
                     }
                     else
                     {
-                        Runtime.SysInfo.IsWindows = true;
                         if (startupRoot.IndexOf("\\bin") > 0)
                         {
                             startupRoot = startupRoot.Substring(0, startupRoot.IndexOf("\\bin") + 1);
@@ -198,14 +253,10 @@ namespace Wlniao
             {
                 if (port == 0)
                 {
-                    port = cvt.ToInt(Config.GetEnvironment("WLN_LISTEN_PORT"));
+                    port = cvt.ToInt(Config.GetConfigs("WLN_LISTEN_PORT"));
                     if (port <= 0)
                     {
-                        port = cvt.ToInt(Config.GetConfigs("WLN_LISTEN_PORT"));
-                        if (port <= 0)
-                        {
-                            port = 5000;
-                        }
+                        port = 5000;
                     }
                 }
                 return port;
@@ -218,7 +269,7 @@ namespace Wlniao
         {
             get
             {
-                var listenUrls = Config.GetEnvironment("WLN_LISTEN_URLS");
+                var listenUrls = Config.GetConfigs("WLN_LISTEN_URLS");
                 if (string.IsNullOrEmpty(listenUrls))
                 {
                     return "http://*:" + ListenPort;
@@ -230,6 +281,16 @@ namespace Wlniao
             }
         }
         /// <summary>
+        /// 是否为开发测试环境
+        /// </summary>
+        public static Boolean IsDevTest
+        {
+            get
+            {
+                return Config.GetConfigs("WLN_DEVTEST").ToLower() == "true";
+            }
+        }
+        /// <summary>
         /// 服务器Id
         /// </summary>
         public static string XServerId
@@ -238,7 +299,7 @@ namespace Wlniao
             {
                 if (_XServerId == null)
                 {
-                    _XServerId = Config.GetSetting("XServerId");
+                    _XServerId = Config.GetConfigs("XServerId");
                 }
                 return _XServerId;
             }
@@ -302,70 +363,40 @@ namespace Wlniao
                 return 0;
             }
         }
-        private static Log.LogLevel _level = Log.LogLevel.None;
-        internal static Log.LogLevel LogLevel
+
+        /// <summary>
+        /// 当前程序Web服务节点(通过WLN_NODE进行设置)
+        /// </summary>
+        public static string WebNode
         {
             get
             {
-                if (_level == Log.LogLevel.None)
+                if (_WebNode == null)
                 {
-                    var level = Config.GetSetting("WLN_LOG_LEVEL");
-                    if (!string.IsNullOrEmpty(level))
+                    _WebNode = Config.GetConfigs("WLN_NODE");
+                    if (string.IsNullOrEmpty(_WebNode))
                     {
-                        try
-                        {
-                            _level = (Log.LogLevel)Enum.Parse(typeof(Log.LogLevel), level, true);
-                        }
-                        catch { }
-                    }
-                    if (_level == Log.LogLevel.None)
-                    {
-                        _level = Log.LogLevel.Error;
+                        _WebNode = "xcore";
                     }
                 }
-                return _level;
+                return _WebNode;
             }
         }
-        private static string _provider = null;
         /// <summary>
-        /// 默认日志输出工具
+        /// 当前程序Web服务地址(通过WLN_HOST进行设置)
         /// </summary>
-        /// <returns></returns>
-        internal static string LogProvider
+        public static string WebHost
         {
             get
             {
-                if (_provider == null)
+                if (_WebHost == null)
                 {
-                    _provider = Config.GetConfigs("WLN_LOG_PROVIDER");
-                    if (string.IsNullOrEmpty(_provider))
-                    {
-                        _provider = "file";
-                    }
-                    else
-                    {
-                        _provider = _provider.ToLower();
-                    }
+                    _WebHost = Config.GetConfigs("WLN_HOST");
                 }
-                return _provider;
+                return _WebHost;
             }
-        }
-        #endregion
+		}
+		#endregion
 
-
-        #region 其它方法
-        /// <summary>
-        /// 设置日志提供工具
-        /// </summary>
-        /// <param name="LogLevel"></param>
-        /// <param name="Provider"></param>
-        public static void SetLogger(String LogLevel = "debug", String Provider = "file")
-        {
-            _level = (Log.LogLevel)Enum.Parse(typeof(Log.LogLevel), LogLevel, true);
-            _provider = Provider;
-            Config.SetConfigs("WLN_LOG_LEVEL", LogLevel);
-            Config.SetConfigs("WLN_LOG_PROVIDER", Provider);
-        }
-        #endregion
-    }
+	}
 }

@@ -27,30 +27,113 @@ namespace Wlniao.Log
     /// </summary>
     public class Loger
     {
-        private static Object logObj = null;
-        private static void callMethod(String method, params String[] args)
+        /// <summary>
+        /// 当前日志输出等级，None为未设定，会根据配置文件进行初始化
+        /// </summary>
+        internal static LogLevel logLevel = LogLevel.None;
+        /// <summary>
+        /// 当前日志输出工具
+        /// </summary>
+        private static ILogProvider logProvider = null;
+        /// <summary>
+        /// 文件日志输出工具
+        /// </summary>
+		private static ILogProvider fileProvider = new FileLoger(LogLevel);
+		/// <summary>
+		/// 当前日志输出等级
+		/// </summary>
+		public static LogLevel LogLevel
         {
-            if (logObj == null)
+            get
             {
-                var typeName = "Wlniao.Log." + strUtil.GetTitleCase(XCore.LogProvider) + "Logger";
-                var asmName = "Wlniao.XCore." + strUtil.GetTitleCase(XCore.LogProvider);
-                logObj = rft.GetInstance(asmName, typeName);
-            }
-            if (logObj != null)
-            {
-                rft.CallMethod(logObj, method, args);
+                if (logLevel == LogLevel.None)
+                {
+                    var level = Config.GetConfigs("WLN_LOG_LEVEL").ToLower();
+                    if (level == "info")
+                    {
+                        logLevel = LogLevel.Information;
+                    }
+                    else if (level == "warn")
+                    {
+                        logLevel = LogLevel.Warning;
+                    }
+                    else if (level == "fatal")
+                    {
+                        logLevel = LogLevel.Critical;
+                    }
+                    else if (!Enum.TryParse<LogLevel>(strUtil.GetTitleCase(level), out logLevel))
+                    {
+                        logLevel = LogLevel.Information;
+                    }
+                }
+                return logLevel;
             }
         }
         /// <summary>
-        /// 直接在控制台打印内容
+        /// 当前日志输出工具
         /// </summary>
-        /// <param name="message"></param>
-        /// <param name="color"></param>
-        public static void Console(String message, ConsoleColor color = ConsoleColor.White)
+        /// <returns></returns>
+        public static ILogProvider LogProvider
         {
-            System.Console.ForegroundColor = color;
-            System.Console.Write(" => " + message + "\n");
-            System.Console.ForegroundColor = ConsoleColor.White;
+            get
+            {
+                if (logProvider == null)
+                {
+                    var type = Config.GetConfigs("WLN_LOG_TYPE").ToLower();
+                    var server = Config.GetConfigs("WLN_LOG_SERVER").ToLower();
+                    if (type == "loki" || (string.IsNullOrEmpty(type) && !string.IsNullOrEmpty(server)))
+                    {
+                        logProvider = new LokiLoger(LogLevel, server);
+                    }
+                    else if (type == "file")
+                    {
+                        logProvider = new FileLoger(LogLevel);
+                    }
+                    else
+                    {
+                        logProvider = new ConsoleLoger(LogLevel);
+                    }
+                }
+                return logProvider;
+            }
+        }
+
+        /// <summary>
+        /// 设置日志提供工具
+        /// </summary>
+        /// <param name="provider"></param>
+        public static void SetLogger(ILogProvider provider)
+        {
+            logProvider = provider;
+		}
+		/// <summary>
+		/// 直接在控制台打印内容
+		/// </summary>
+		/// <param name="message"></param>
+		/// <param name="color"></param>
+		public static void Console(String message, ConsoleColor color = ConsoleColor.White)
+		{
+			System.Console.ForegroundColor = color;
+			System.Console.WriteLine(message);
+			System.Console.ForegroundColor = ConsoleColor.White;
+		}
+		/// <summary>
+		/// 直接在文件及控制台中输出日志
+		/// </summary>
+		/// <param name="topic"></param>
+		/// <param name="message"></param>
+		/// <param name="color"></param>
+		public static void File(String topic, String message, ConsoleColor color = ConsoleColor.White)
+        {
+            fileProvider.Topic(topic, message);
+        }
+		/// <summary>
+		/// 输出Debug级别的日志
+		/// </summary>
+		/// <param name="message"></param>
+		public static void Debug(String message)
+        {
+            LogProvider.Debug(message);
         }
         /// <summary>
         /// 输出Info级别的日志
@@ -58,33 +141,7 @@ namespace Wlniao.Log
         /// <param name="message"></param>
         public static void Info(String message)
         {
-            if (XCore.LogProvider == "file")
-            {
-                FileLogger.Info(message);
-            }
-            else if (XCore.LogLevel >= LogLevel.Info)
-            {
-                callMethod("Info", message);
-            }
-        }
-        /// <summary>
-        /// 输出Debug级别的日志
-        /// </summary>
-        /// <param name="message"></param>
-        public static void Debug(String message)
-        {
-            if (XCore.LogLevel >= LogLevel.Debug)
-            {
-                if (XCore.LogProvider == "file")
-                {
-                    FileLogger.Debug(message);
-                }
-                else
-                {
-                    callMethod("Debug", message);
-                }
-                Console(message, ConsoleColor.DarkGreen);
-            }
+            LogProvider.Info(message);
         }
         /// <summary>
         /// 输出Warn级别的日志
@@ -92,15 +149,7 @@ namespace Wlniao.Log
         /// <param name="message"></param>
         public static void Warn(String message)
         {
-            if (XCore.LogProvider == "file")
-            {
-                FileLogger.Warn(message);
-            }
-            else if (XCore.LogLevel >= LogLevel.Warn)
-            {
-                callMethod("Warn", message);
-            }
-            Console(message, ConsoleColor.DarkYellow);
+            LogProvider.Warn(message);
         }
         /// <summary>
         /// 输出Error级别的日志
@@ -108,15 +157,7 @@ namespace Wlniao.Log
         /// <param name="message"></param>
         public static void Error(String message)
         {
-            if (XCore.LogProvider == "file")
-            {
-                FileLogger.Error(message);
-            }
-            else if (XCore.LogLevel >= LogLevel.Error)
-            {
-                callMethod("Error", message);
-            }
-            Console(message, ConsoleColor.Red);
+            LogProvider.Error(message);
         }
         /// <summary>
         /// 输出Fatal级别的日志
@@ -124,15 +165,7 @@ namespace Wlniao.Log
         /// <param name="message"></param>
         public static void Fatal(String message)
         {
-            if (XCore.LogProvider == "file")
-            {
-                FileLogger.Fatal(message);
-            }
-            else if (XCore.LogLevel >= LogLevel.Fatal)
-            {
-                callMethod("Fatal", message);
-            }
-            Console(message, ConsoleColor.Magenta);
+            LogProvider.Fatal(message);
         }
         /// <summary>
         /// 输出自定义主题的日志
@@ -141,15 +174,7 @@ namespace Wlniao.Log
         /// <param name="message"></param>
         public static void Topic(String topic, String message)
         {
-            if (XCore.LogProvider == "file")
-            {
-                FileLogger.Write(new LogMessage { LogTime = DateTime.Now, Message = message, LogLevel = topic });
-            }
-            else if (XCore.LogLevel >= LogLevel.Fatal)
-            {
-                callMethod("Write", topic, message);
-            }
-            Console(message, ConsoleColor.Magenta);
+            LogProvider.Topic(topic, message);
         }
     }
 }

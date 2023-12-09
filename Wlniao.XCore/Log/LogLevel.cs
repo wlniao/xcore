@@ -26,32 +26,32 @@ namespace Wlniao.Log
     /// 日志的等级
     /// Fatal>>Error>>Warn>>Debug(SQL)>>Info>>None
     /// </summary>
-    internal enum LogLevel
+    public enum LogLevel
     {
-        /// <summary>
-        /// 崩溃信息日志
-        /// </summary>
-        Fatal,
-        /// <summary>
-        /// 错误信息日志
-        /// </summary>
-        Error,
-        /// <summary>
-        /// 警告信息日志
-        /// </summary>
-        Warn,
-        /// <summary>
-        /// 调试信息日志
-        /// </summary>
-        Debug,
-        /// <summary>
-        /// 普通信息日志
-        /// </summary>
-        Info,
         /// <summary>
         /// 无等级
         /// </summary>
-        None
+        None = 0,
+        /// <summary>
+        /// 调试信息日志（通常用于打印开发调试明文内容）
+        /// </summary>
+        Debug = 1,
+        /// <summary>
+        /// 普通信息日志（通常用于记录接口通讯原始日志）
+        /// </summary>
+        Information = 2,
+        /// <summary>
+        /// 警告信息日志
+        /// </summary>
+        Warning = 3,
+        /// <summary>
+        /// 错误信息日志
+        /// </summary>
+        Error = 4,
+        /// <summary>
+        /// 崩溃信息日志
+        /// </summary>
+        Critical = 5,
     }
 }
 

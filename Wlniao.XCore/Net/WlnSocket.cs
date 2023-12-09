@@ -22,6 +22,8 @@
 using System;
 using System.Linq;
 using System.Collections.Generic;
+using System.Text;
+
 namespace Wlniao.Net
 {
     /// <summary>
@@ -41,6 +43,10 @@ namespace Wlniao.Net
 
         }
         /// <summary>
+        /// 此链接发生了异常
+        /// </summary>
+        public bool Catch { get; set; }
+        /// <summary>
         /// 
         /// </summary>
         public bool Using { get; set; }
@@ -52,6 +58,7 @@ namespace Wlniao.Net
         /// 
         /// </summary>
         public int TimeOutSeconds = 10;
+        private static Object _lock = new object();
         private static List<WlnSocket> sockets = new List<WlnSocket>();
         /// <summary>
         /// 从连接池获取一个实例
@@ -62,36 +69,43 @@ namespace Wlniao.Net
         /// <returns></returns>
         public static WlnSocket GetSocket(String host, Int32 port, Int32 TimeOutSeconds = 10)
         {
-            var now = DateTools.GetUnix();
-            var endpoint = new System.Net.IPEndPoint(strUtil.IsIP(host) ? System.Net.IPAddress.Parse(host) : new Net.Dns.DnsTool().GetIPAddressDefault(host), port);
-            lock (sockets)
+            var ipaddress = strUtil.IsIP(host) ? System.Net.IPAddress.Parse(host) : new Net.Dns.DnsTool().GetIPAddressDefault(host);
+            if (ipaddress.IsIPv4MappedToIPv6)
+            {
+                ipaddress = ipaddress.MapToIPv4();
+            }
+            var endpoint = new System.Net.IPEndPoint(ipaddress, port);
+            lock (_lock)
             {
                 try
                 {
-                    beginCheck:
+                beginCheck:
                     foreach (var socket in sockets.OrderBy(a => a.LastUse))
                     {
-                        if (socket.LastUse < now - 30 && socket.Connected)
-                        {
-                            try { socket.Shutdown(System.Net.Sockets.SocketShutdown.Both); } catch { }
-                        }
-                        if (socket.RemoteEndPoint.ToString() == endpoint.ToString() && !socket.Using && socket.Connected && socket.LastUse < now - 3)
-                        {
-                            socket.Using = true;
-                            socket.LastUse = now;
-                            return socket;
-                        }
-                        if (!socket.Connected)
+                        if (socket.Catch || !socket.Connected)
                         {
                             sockets.Remove(socket);
-                            try { socket.IOControl(System.Net.Sockets.IOControlCode.KeepAliveValues, BitConverter.GetBytes(30), null); } catch { }
-                            socket.Dispose();
+                            try
+                            {
+                                if (socket.Connected)
+                                {
+                                    socket.Shutdown(System.Net.Sockets.SocketShutdown.Both);
+                                }
+                                socket.Close();
+                            }
+                            catch { }
                             goto beginCheck;
                         }
+                        if (!socket.Using && socket.RemoteEndPoint.ToString() == endpoint.ToString() && socket.Connected && socket.LastUse < XCore.NowUnix - 15)
+                        {
+                            socket.Using = true;
+                            socket.LastUse = XCore.NowUnix;
+                            return socket;
+                        }
                     }
-                    var newsocket = new WlnSocket(System.Net.Sockets.AddressFamily.InterNetwork, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
+                    var newsocket = new WlnSocket(endpoint.AddressFamily, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
                     newsocket.Using = true;
-                    newsocket.LastUse = now;
+                    newsocket.LastUse = XCore.NowUnix;
                     newsocket.Connect(endpoint);
                     newsocket.SendTimeout = TimeOutSeconds * 1000;  //10s
                     newsocket.ReceiveTimeout = TimeOutSeconds * 1000;  //10s
@@ -111,13 +125,13 @@ namespace Wlniao.Net
         {
             var sb = new System.Text.StringBuilder();
             var uri = new Uri(url);
-            var hostSocket = Net.WlnSocket.GetSocket(uri.Host, uri.Port);
+            var hostSocket = Net.WlnSocket.GetSocket(uri.Host, uri.Port, 15);
             try
             {
                 var reqStr = "";
                 reqStr += "GET " + uri.PathAndQuery + " HTTP/1.1";
                 reqStr += "\r\nHost: " + uri.Host;
-                reqStr += "\r\nDate: " + DateTools.ConvertToGMT(DateTools.GetUnix());
+                reqStr += "\r\nDate: " + DateTools.ConvertToGMT(XCore.NowUnix);
                 reqStr += "\r\nAccept: application/json";
                 if (kvs != null)
                 {

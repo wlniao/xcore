@@ -20,6 +20,8 @@
 
 ===============================================================================*/
 using System;
+using System.Linq;
+using System.Collections.Generic;
 using System.Text;
 namespace Wlniao
 {
@@ -471,6 +473,24 @@ namespace Wlniao
         #endregion
 
         #endregion
+
+        /// <summary>
+        /// IPv4地址转换为IPv6格式
+        /// </summary>
+        /// <param name="ip"></param>
+        /// <returns></returns>
+        public static String IPv4ToIPv6(String ip)
+        {
+            if (strUtil.IsIPv4(ip))
+            {
+                var ips = ip.SplitBy(".");
+                var low = int.Parse(ips[2]) * 256 + int.Parse(ips[3]);
+                var high = int.Parse(ips[0]) * 256 + int.Parse(ips[1]);
+                ip = "::ffff:" + high.ToString("x") + ":" + low.ToString("x");
+            }
+            return ip;
+        }
+
         /// <summary>
         /// 将对象转换成非Null形式，如果传入的参数是 null，则返回空字符串(即""，也即string.Empty)
         /// </summary>
@@ -667,6 +687,53 @@ namespace Wlniao
             return builder.ToString();
         }
         /// <summary>
+        /// 将文本转换为数据字典
+        /// </summary>
+        /// <param name="doc"></param>
+        /// <returns></returns>
+        public static Dictionary<String, String> ToDictionary(string doc)
+        {
+            var result = new Dictionary<String, String>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrEmpty(doc))
+            {
+                String[] arrLine = doc.Split(new char[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (String oneLine in arrLine)
+                {
+                    //无值的行跳过
+                    var tempLine = oneLine.TrimStart().TrimStart('-').TrimStart();
+                    //注释行跳过
+                    if (tempLine.StartsWith("//") || tempLine.StartsWith("#"))
+                    {
+                        continue;
+                    }
+                    String[] arrPair = tempLine.Split(new char[] { '=' }, 2);
+                    if (arrPair.Length == 2)
+                    {
+                        var arrTrim = new char[] { '"', '\'' };
+                        var itemKey = arrPair[0].Trim().TrimStart(arrTrim).TrimEnd(arrTrim).Trim();
+                        var itemValue = arrPair[1].Trim().TrimStart(arrTrim).TrimEnd(arrTrim).Trim();
+                        var tmpKey = result.Keys.Where(o => o.ToUpper() == itemKey.ToUpper()).FirstOrDefault();
+                        if (!string.IsNullOrEmpty(tmpKey) && result.ContainsKey(tmpKey))
+                        {
+                            result[tmpKey] = itemValue;
+                        }
+                        else
+                        {
+                            result.Add(itemKey, itemValue);
+                        }
+                    }
+                    else
+                    {
+                        if (tempLine.ToUpper() == "YAML")
+                        {
+                            result.Add("yaml", "true");
+                        }
+                    }
+                }
+            }
+            return result;
+        }
+        /// <summary>
         /// 将字符串形式的 id 列表转换成整型数组
         /// </summary>
         /// <param name="myids"></param>
@@ -781,6 +848,49 @@ namespace Wlniao
             return sbyteArray;
         }
 
+
+        /// <summary>
+        /// 字符串转16进制字节数组
+        /// </summary>
+        /// <param name="hexString"></param>
+        /// <returns></returns>
+        public static byte[] HexStringToBytes(string hexString)
+        {
+            //byte[] msg1 = System.Text.UTF8Encoding.UTF8.GetBytes(data);
+            //string hexString = BytesToHexString(msg1);
+            //byte[] returnBytes = new byte[hexString.Length / 2];
+            //for (int i = 0; i < returnBytes.Length; i++)
+            //{
+            //    returnBytes[i] = System.Convert.ToByte(hexString.Substring(i * 2, 2), 10);
+            //}
+            //return returnBytes;
+            if ((hexString.Length % 2) != 0)
+            {
+                hexString += " ";
+            }
+            byte[] returnBytes = new byte[hexString.Length / 2];
+            for (int i = 0; i < returnBytes.Length; i++)
+            {
+                returnBytes[i] = System.Convert.ToByte(hexString.Substring(i * 2, 2), 16);
+            }
+            return returnBytes;
+        }
+
+        /// <summary>
+        /// byte[]数组转16进制字符串
+        /// </summary>
+        /// <param name="input">byte[]数组</param>
+        /// <returns>16进制字符串</returns>
+        public static string BytesToHexString(byte[] input)
+        {
+            var hexString = new StringBuilder();
+            for (int i = 0; i < input.Length; i++)
+            {
+                hexString.Append(String.Format("{0:x2}", input[i]));
+            }
+            return hexString.ToString();
+        }
+
         /// <summary>
         /// 
         /// </summary>
@@ -806,6 +916,26 @@ namespace Wlniao
             {
                 return money.ToString(format);
             }
+        }
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="money"></param>
+        /// <param name="format"></param>
+        /// <returns></returns>
+        public static String ToMoney(double money, string format = "")
+        {
+            return ToMoney((float)money, format);
+        }
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="money"></param>
+        /// <param name="format"></param>
+        /// <returns></returns>
+        public static String ToMoney(decimal money, string format = "")
+        {
+            return ToMoney((float)money, format);
         }
         /// <summary>
         /// 将远程Svg图片转换成Svg格式的字符串（可转换Url参数）

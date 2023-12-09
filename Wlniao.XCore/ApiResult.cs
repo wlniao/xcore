@@ -36,9 +36,29 @@ namespace Wlniao
         public bool success { get; set; }
 
         /// <summary>
+        /// 返回的调试消息
+        /// </summary>
+        public string debuger { get; set; }
+
+        /// <summary>
         /// 附带返回的消息
         /// </summary>
         public string message { get; set; }
+
+        /// <summary>
+        /// 链路追踪ID
+        /// </summary>
+        public string traceid { get; set; }
+
+        /// <summary>
+        /// 可否直接输出提示消息
+        /// </summary>
+        public bool tips { get; set; }
+
+        /// <summary>
+        /// 错误消息提供节点
+        /// </summary>
+        public string node { get; set; }
 
         /// <summary>
         /// 状态码
@@ -114,6 +134,7 @@ namespace Wlniao
         /// </summary>
         public ApiResult()
         {
+            node = XCore.WebNode;
             code = "";
             message = "";
             success = false;
@@ -137,17 +158,21 @@ namespace Wlniao
         /// <param name="Success"></param>
         public ApiResult(String Message, Boolean Success = false)
         {
+            this.code = "";
+            this.node = XCore.WebNode;
             this.message = Message;
             this.success = Success;
         }
         /// <summary>
         /// 
         /// </summary>
+        /// <param name="Node"></param>
         /// <param name="Code"></param>
         /// <param name="Message"></param>
         /// <param name="Success"></param>
-        public ApiResult(String Code, String Message, Boolean Success = false)
+        public ApiResult(String Node, String Code, String Message, Boolean Success = false)
         {
+            this.node = Node;
             this.code = Code;
             this.message = Message;
             this.success = Success;
@@ -168,6 +193,108 @@ namespace Wlniao
                 {
                     _logs.Add(apiLog);
                 }
+            }
+        }
+        /// <summary>
+        /// 拼接日志内容
+        /// </summary>
+        /// <param name="log"></param>
+        public void AddLog(String log)
+        {
+            AddLog(new ApiLog(null, null) { message = log });
+        }
+        /// <summary>
+        /// 拼接日志内容
+        /// </summary>
+        /// <param name="log"></param>
+        /// <param name="node"></param>
+        public void AddLog(String log, String node)
+        {
+            AddLog(new ApiLog(node, null) { message = log });
+        }
+        /// <summary>
+        /// 拼接日志内容
+        /// </summary>
+        /// <param name="log"></param>
+        /// <param name="node"></param>
+        /// <param name="apiurl"></param>
+        public void AddLog(String log, String node, String apiurl)
+        {
+            AddLog(new ApiLog(node, apiurl) { message = log });
+        }
+        /// <summary>
+        /// 拼接日志内容
+        /// </summary>
+        /// <param name="log"></param>
+        public void AddLog(ApiLog log)
+        {
+            if (_logs == null)
+            {
+                _logs = new List<ApiLog>();
+            }
+            _logs.Add(log);
+        }
+        /// <summary>
+        /// 拼接日志内容
+        /// </summary>
+        /// <param name="logs"></param>
+        public void AddLogs(List<String> logs)
+        {
+            if (_logs == null)
+            {
+                _logs = new List<ApiLog>();
+            }
+            foreach (var log in logs)
+            {
+                _logs.Add(new ApiLog(null, null) { message = log });
+            }
+        }
+        /// <summary>
+        /// 拼接日志内容
+        /// </summary>
+        /// <param name="logs"></param>
+        /// <param name="node"></param>
+        public void AddLogs(List<String> logs, String node)
+        {
+            if (_logs == null)
+            {
+                _logs = new List<ApiLog>();
+            }
+            foreach (var log in logs)
+            {
+                _logs.Add(new ApiLog(node, null) { message = log });
+            }
+        }
+        /// <summary>
+        /// 拼接日志内容
+        /// </summary>
+        /// <param name="logs"></param>
+        /// <param name="node"></param>
+        /// <param name="apiurl"></param>
+        public void AddLogs(List<String> logs, String node, String apiurl)
+        {
+            if (_logs == null)
+            {
+                _logs = new List<ApiLog>();
+            }
+            foreach (var log in logs)
+            {
+                _logs.Add(new ApiLog(node, apiurl) { message = log });
+            }
+        }
+        /// <summary>
+        /// 拼接日志内容
+        /// </summary>
+        /// <param name="logs"></param>
+        public void AddLogs(List<ApiLog> logs)
+        {
+            if (_logs == null)
+            {
+                _logs = new List<ApiLog>();
+            }
+            foreach (var log in logs)
+            {
+                _logs.Add(log);
             }
         }
     }

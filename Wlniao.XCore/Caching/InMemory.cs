@@ -23,6 +23,9 @@ using System;
 using System.Collections.Generic;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Unicode;
 
 namespace Wlniao.Caching
 {
@@ -45,13 +48,13 @@ namespace Wlniao.Caching
             if (cache.ContainsKey(key))
             {
                 cache[key].Expire = DateTime.Now.AddSeconds(expireSeconds);
-                cache[key].Value = value;
+                cache[key].Value = value == null ? "" : value;
             }
             else
             {
                 var data = new CacheData();
                 data.Expire = DateTime.Now.AddSeconds(expireSeconds);
-                data.Value = value;
+                data.Value = value == null ? "" : value;
                 cache.Add(key, data);
             }
             return true;
@@ -71,13 +74,19 @@ namespace Wlniao.Caching
             if (cache.ContainsKey(key))
             {
                 cache[key].Expire = DateTime.Now.AddSeconds(expireSeconds);
-                cache[key].Value = obj;
+                cache[key].Value = JsonSerializer.Serialize(obj, new JsonSerializerOptions
+                {
+                    Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) //Json序列化的时候对中文进行处理
+                });
             }
             else
             {
                 var data = new CacheData();
                 data.Expire = DateTime.Now.AddSeconds(expireSeconds);
-                data.Value = obj;
+                data.Value = JsonSerializer.Serialize(obj, new JsonSerializerOptions
+                {
+                    Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) //Json序列化的时候对中文进行处理
+                });
                 cache.Add(key, data);
             }
             return true;
@@ -102,26 +111,46 @@ namespace Wlniao.Caching
         }
 
         /// <summary>
+        /// 删除缓存内容
+        /// </summary>
+        /// <param name="keys"></param>
+        public static Boolean RangeDelete(String keys)
+        {
+
+            if (string.IsNullOrEmpty(keys))
+            {
+                return false;
+            }
+            else if (keys.EndsWith('*'))
+            {
+                var tmp = keys.TrimEnd('*');
+                foreach (var key in cache.Keys)
+                {
+                    if (key.StartsWith(tmp))
+                    {
+                        return cache.Remove(key);
+                    }
+                }
+            }
+            else
+            {
+                return cache.Remove(keys);
+            }
+            return false;
+        }
+
+        /// <summary>
         /// 判断是否存在缓存项
         /// </summary>
         /// <param name="key"></param>
         public static Boolean Exists(String key)
         {
-            if (cache.ContainsKey(key))
+            if (cache.ContainsKey(key) && cache[key].Expire > DateTime.Now)
             {
-                if (cache[key].Expire > DateTime.Now)
-                {
-                    return true;
-                }
-                else
-                {
-                    cache.Remove(key);
-                }
+                return true;
             }
             return false;
         }
-
-
 
         /// <summary>
         /// 获取一个缓存项
@@ -129,18 +158,23 @@ namespace Wlniao.Caching
         /// <param name="key"></param>
         public static String Get(String key)
         {
-            if (cache.ContainsKey(key))
+            if (cache.ContainsKey(key) && cache[key].Expire > DateTime.Now)
             {
-                if (cache[key].Expire > DateTime.Now)
-                {
-                    return cache[key].Value.ToString();
-                }
-                else
-                {
-                    cache.Remove(key);
-                }
+                return cache[key].Value == null ? "" : cache[key].Value;
             }
             return "";
+        }
+        /// <summary>
+        /// 获取一个缓存项（允许null）
+        /// </summary>
+        /// <param name="key"></param>
+        public static String GetAllowNull(String key)
+        {
+            if (cache.ContainsKey(key) && cache[key].Expire > DateTime.Now)
+            {
+                return cache[key].Value;
+            }
+            return null;
         }
         /// <summary>
         /// 获取一个缓存项
@@ -150,16 +184,12 @@ namespace Wlniao.Caching
         /// <returns></returns>
         public static T Get<T>(String key)
         {
-            if (cache.ContainsKey(key))
+            if (cache.ContainsKey(key) && cache[key].Expire > DateTime.Now)
             {
-                if (cache[key].Expire > DateTime.Now)
+                return JsonSerializer.Deserialize<T>(cache[key].Value, new JsonSerializerOptions
                 {
-                    return (T)cache[key].Value;
-                }
-                else
-                {
-                    cache.Remove(key);
-                }
+                    Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) //Json序列化的时候对中文进行处理
+                });
             }
             return default(T);
         }

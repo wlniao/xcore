@@ -39,20 +39,23 @@ namespace Wlniao.Caching
             {
                 if (ctype == CacheType.None)
                 {
-                    try
+                    var cacheType = Config.GetConfigs("WLN_CACHE_TYPE", "auto").ToLower();
+                    if (cacheType == "auto" && Redis.CanUse)
                     {
-                        if (Redis.CanUse())
-                        {
-                            Redis.Set("cache", "redis", 15);
-                            if (Redis.Get("cache") == "redis")
-                            {
-                                ctype = CacheType.Redis;
-                                return ctype;
-                            }
-                        }
+                        ctype = CacheType.Redis;
                     }
-                    catch { }
-                    ctype = CacheType.InMemory;
+                    else if (cacheType == "redis")
+                    {
+                        ctype = CacheType.Redis;
+                    }
+                    else if (cacheType.Contains("memory"))
+                    {
+                        ctype = CacheType.InMemory;
+                    }
+                    else
+                    {
+                        ctype = CacheType.InMemory;
+                    }
                 }
                 return ctype;
             }
@@ -60,35 +63,43 @@ namespace Wlniao.Caching
         /// <summary>
         /// 启用Redis作为缓存机制
         /// </summary>
-        /// <param name="host"></param>
-        /// <param name="port"></param>
-        /// <param name="pass"></param>
-        public static void UseRedis(string host, int port = 6379, string pass = "")
+        /// <param name="connstr"></param>
+        public static void UseRedis(string connstr = null)
         {
             ctype = CacheType.Redis;
-            if (!string.IsNullOrEmpty(host))
+            if (!string.IsNullOrEmpty(connstr))
             {
-                if (string.IsNullOrEmpty(Config.GetConfigs("WLN_REDIS_HOST")))
+                Redis.UseConnStr(connstr);
+            }
+        }
+        /// <summary>
+        /// 启用Redis作为缓存机制
+        /// </summary>
+        /// <param name="server"></param>
+        /// <param name="username"></param>
+        /// <param name="password"></param>
+        public static void UseRedis(string server, string username, string password)
+        {
+            ctype = CacheType.Redis;
+            if (string.IsNullOrEmpty(server))
+            {
+                Redis.Instance = null;
+            }
+            else
+            {
+                var connstr = server;
+                if (!string.IsNullOrEmpty(username))
                 {
-                    Config.SetConfigs("WLN_REDIS_HOST", host);
+                    connstr += ",username=" + username;
                 }
-                if (Config.GetConfigs("WLN_REDIS_PASS") != pass)
+                if (!string.IsNullOrEmpty(password))
                 {
-                    Config.SetConfigs("WLN_REDIS_PASS", pass);
+                    connstr += ",password=" + password;
                 }
-                Redis._host = host;
-                Redis._port = port;
-                Redis._pass = pass;
+                Redis.UseConnStr(connstr);
             }
         }
 
-        /// <summary>
-        /// 启用InMemory作为缓存机制
-        /// </summary>
-        public static void UseInMemory()
-        {
-            ctype = CacheType.InMemory;
-        }
         /// <summary>
         /// 缓存一个字符串
         /// </summary>
@@ -136,7 +147,7 @@ namespace Wlniao.Caching
         {
             if (cType == CacheType.Redis)
             {
-                return Redis.Del(key);
+                return Redis.KeyDelete(key);
             }
             else
             {
@@ -152,7 +163,7 @@ namespace Wlniao.Caching
         {
             if (cType == CacheType.Redis)
             {
-                return Redis.Exists(key);
+                return Redis.KeyExists(key);
             }
             else
             {
@@ -173,6 +184,21 @@ namespace Wlniao.Caching
             else
             {
                 return InMemory.Get(key);
+            }
+        }
+        /// <summary>
+        /// 获取一个缓存项（允许null）
+        /// </summary>
+        /// <param name="key"></param>
+        public static String GetAllowNull(String key)
+        {
+            if (cType == CacheType.Redis)
+            {
+                return Redis.Get(key);
+            }
+            else
+            {
+                return InMemory.GetAllowNull(key);
             }
         }
         /// <summary>
@@ -244,7 +270,7 @@ namespace Wlniao.Caching
             }
             try
             {
-                file.Write(CachePath + key, value);
+                File.Write(CachePath + key, value);
                 return true;
             }
             catch { return false; }
@@ -263,7 +289,7 @@ namespace Wlniao.Caching
             var fileinfo = new System.IO.FileInfo(CachePath + key);
             if (fileinfo.Exists && fileinfo.LastWriteTime.AddSeconds(expireSeconds) > DateTime.Now)
             {
-                return file.Read(fileinfo.FullName);
+                return File.Read(fileinfo.FullName);
             }
             return "";
         }

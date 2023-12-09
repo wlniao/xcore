@@ -22,6 +22,7 @@
 using System;
 using System.IO;
 using System.Text;
+
 namespace Wlniao.IO
 {
     /// <summary>
@@ -225,7 +226,7 @@ namespace Wlniao.IO
         /// <returns></returns>
         public static Boolean Exists(String absolutePath)
         {
-            if (System.IO.Directory.Exists(System.IO.Path.GetDirectoryName(absolutePath)))
+            if (!string.IsNullOrEmpty(absolutePath) && System.IO.Directory.Exists(System.IO.Path.GetDirectoryName(absolutePath)))
             {
                 return System.IO.File.Exists(absolutePath);
             }
@@ -238,7 +239,7 @@ namespace Wlniao.IO
         /// <param name="destFileName">需要挪到的新路径</param>
         public static void Move(String sourceFileName, String destFileName)
         {
-            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(destFileName));
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(destFileName));
             System.IO.File.Move(sourceFileName, destFileName);
         }
         /// <summary>

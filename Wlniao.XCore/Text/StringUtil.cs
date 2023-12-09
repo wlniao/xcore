@@ -286,25 +286,27 @@ namespace Wlniao.Text
         }
 
         /// <summary>
-        /// 是否是英文字符和下划线
+        /// 只允许英文字符、短横杠和下划线
         /// </summary>
-        /// <param name="rawString"></param>
+        /// <param name="str"></param>
         /// <returns></returns>
-        public static bool IsLetter(string rawString)
+        public static bool IsLetter(string str)
         {
-            if (IsNullOrEmpty(rawString)) return false;
-
-            char[] arrChar = rawString.ToCharArray();
+            if (IsNullOrEmpty(str))
+            {
+                return false;
+            }
+            char[] arrChar = str.ToCharArray();
             foreach (char c in arrChar)
             {
 
-                if ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_".IndexOf(c) < 0)
+                if ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-".IndexOf(c) < 0)
                     return false;
             }
             return true;
         }
         /// <summary>
-        /// 只能以英文开头，允许英文、数字、下划线；
+        /// 只能以英文开头，允许英文、数字、短横杠和下划线
         /// </summary>
         /// <param name="str"></param>
         /// <returns></returns>
@@ -321,7 +323,28 @@ namespace Wlniao.Text
             }
             for (int i = 1; i < arr.Length; i++)
             {
-                if ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_1234567890".IndexOf(arr[i]) < 0)
+                if ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-1234567890".IndexOf(arr[i]) < 0)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+        /// <summary>
+        /// 只允许英文、数字、短横杠和下划线
+        /// </summary>
+        /// <param name="str"></param>
+        /// <returns></returns>
+        public static bool IsLetterCanStartNumber(string str)
+        {
+            if (IsNullOrEmpty(str))
+            {
+                return false;
+            }
+            var arr = str.ToCharArray();
+            for (int i = 1; i < arr.Length; i++)
+            {
+                if ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-1234567890".IndexOf(arr[i]) < 0)
                 {
                     return false;
                 }
@@ -483,10 +506,46 @@ namespace Wlniao.Text
         // ReSharper disable once UnusedMember.Global
         public static bool IsIP(string ip)
         {
+            return IsIPv4(ip) || IsIPv6(ip);
+        }
+        /// <summary>
+        /// 是否为IPv4地址
+        /// </summary>
+        /// <param name="ip"></param>
+        /// <returns></returns>
+        // ReSharper disable once UnusedMember.Global
+        public static bool IsIPv4(string ip)
+        {
             return Regex.IsMatch(ip, @"^((2[0-4]\d|25[0-5]|[01]?\d\d?)\.){3}(2[0-4]\d|25[0-5]|[01]?\d\d?)$");
         }
         /// <summary>
-        /// 是否为数字
+        /// 是否为ip
+        /// </summary>
+        /// <param name="ip"></param>
+        /// <returns></returns>
+        // ReSharper disable once UnusedMember.Global
+        public static bool IsIPv6(string ip)
+        {
+            if (string.IsNullOrEmpty(ip)||ip.Split(':').Length > 8)
+            {
+                return false;
+            }
+            var tmp = ip.ToLower();
+            if (tmp.LastIndexOf("::") > ip.IndexOf("::"))
+            {
+                return false;
+            }
+            else if (tmp.IndexOf("::") < 0)
+            {
+                return Regex.IsMatch(tmp.ToLower(), @"^([\da-f]{1,4}:){7}[\da-f]{1,4}$");
+            }
+            else
+            {
+                return Regex.IsMatch(tmp.ToLower(), @"^([\da-f]{1,4}:){0,6}(:[\da-f]{1,4}){1,6}$");
+            }
+        }
+        /// <summary>
+        /// 是否为数字（包含小数点、负号）
         /// </summary>
         /// <param name="str"></param>
         /// <returns></returns>
@@ -495,6 +554,10 @@ namespace Wlniao.Text
             if (string.IsNullOrEmpty(str))
             {
                 return false;
+            }
+            else
+            {
+                str = str.Replace(".", "").Replace("-", "");
             }
             return Regex.IsMatch(str, @"^\d+$");
         }
@@ -541,6 +604,23 @@ namespace Wlniao.Text
             else if (cvt.ToInt(str.Substring(12, 2)) == 0 || cvt.ToInt(str.Substring(12, 2)) > 31)
             {
                 return false;
+            }
+            else
+            {
+                var arrVarifyCode = ("1,0,x,9,8,7,6,5,4,3,2").Split(',');
+                var wi = ("7,9,10,5,8,4,2,1,6,3,7,9,10,5,8,4,2").Split(',');
+                var ai = str.Remove(17).ToCharArray();
+                var sum = 0;
+                for (int i = 0; i < 17; i++)
+                {
+                    sum += int.Parse(wi[i]) * int.Parse(ai[i].ToString());
+                }
+                int y = -1;
+                Math.DivRem(sum, 11, out y);
+                if (arrVarifyCode[y] != str.Substring(17, 1).ToLower())
+                {
+                    return false;   //校验码验证
+                }
             }
             return true;
         }
@@ -652,13 +732,27 @@ namespace Wlniao.Text
             return str;
         }
         /// <summary>
-        /// 返回 URL 字符串的编码结果
+        /// 返回 URL 字符串的编码结果（UTF8）
         /// </summary>
         /// <param name="str">字符串</param>
         /// <returns>编码结果</returns>
         public static string UrlEncode(string str)
         {
             return UrlEncode(str, "utf-8");
+        }
+        /// <summary>
+        /// 返回 URL 字符串的编码结果（UTF8，处理特殊符号）
+        /// </summary>
+        /// <param name="str"></param>
+        /// <returns></returns>
+        public static string UrlEncodeSymbol(string str)
+        {
+            return UrlEncode(str, "utf-8")
+                .Replace("&", "%26")
+                .Replace("+", "%2B")
+                .Replace(",", "%2C")
+                .Replace("?", "%2F")
+                .Replace("=", "%3D");
         }
         /// <summary>
         /// 返回 URL 字符串的解码结果
@@ -772,11 +866,38 @@ namespace Wlniao.Text
             return UrlDecode(str, "utf-8");
         }
         /// <summary>
+        /// 生成带时间的24位标准ID
+        /// </summary>
+        /// <returns></returns>
+        public static string CreateId()
+        {
+            var now = DateTime.UtcNow.AddHours(DateTools.TimeZone);
+            return now.ToString("yyyyMMddHHmmssfff") + CreateRndStr(7);
+        }
+        /// <summary>
+        /// 生成带时间的15位数字ID
+        /// </summary>
+        /// <returns></returns>
+        public static string CreateMinId()
+        {
+            var now = DateTime.UtcNow.AddHours(DateTools.TimeZone);
+            return now.ToString("yyMMddHHmmss") + CreateRndStr(3);
+        }
+        /// <summary>
+        /// 生成带时间的36位数字ID
+        /// </summary>
+        /// <returns></returns>
+        public static string CreateLongId()
+        {
+            var now = DateTime.UtcNow.AddHours(DateTools.TimeZone);
+            return now.ToString("yyyyMMddHHmmssffffff") + "0000" + CreateRndStr(12);
+        }
+        /// <summary>
         /// 生成一个指定长度的随机字符串（仅有数字）
         /// </summary>
         /// <param name="length"></param>
         /// <returns></returns>
-        static public string CreateRndStr(int length)
+        public static string CreateRndStr(int length)
         {
             string valid = "0123456789";
             string res = "";
@@ -790,7 +911,7 @@ namespace Wlniao.Text
         /// </summary>
         /// <param name="length"></param>
         /// <returns></returns>
-        static public string CreateRndStrE(int length)
+        public static string CreateRndStrE(int length)
         {
             const string valid = "0123456789abcdefghijklmnopqrstuvwxyz";
             string res = "";
@@ -1889,12 +2010,12 @@ namespace Wlniao.Text
         /// 获取域名主机和主域部分
         /// </summary>
         /// <param name="domain"></param>
-        /// <param name="key"></param>
+        /// <param name="host"></param>
         /// <param name="main"></param>
         /// <returns></returns>
-        public static string GetDomainSplit(string domain, out string key, out string main)
+        public static void GetDomainSplit(string domain, out string host, out string main)
         {
-            key = "";
+            host = "";
             main = "";
             foreach (string suffix in beReplacedStrs)
             {
@@ -1904,12 +2025,11 @@ namespace Wlniao.Text
                     main = tmp.Substring(tmp.LastIndexOf('.') + 1) + suffix;
                     if (tmp.LastIndexOf('.') > 0)
                     {
-                        key = tmp.Substring(0, tmp.LastIndexOf('.'));
+                        host = tmp.Substring(0, tmp.LastIndexOf('.'));
                     }
                     break;
                 }
             }
-            return key;
         }
         /// <summary>
         /// 获取域名主域部分
