@@ -21,6 +21,7 @@
 ===============================================================================*/
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
@@ -136,30 +137,54 @@ namespace Wlniao
 
 
         /// <summary>
-        /// 内置SSL证书检查服务
+        /// 托管的SSL证书检查服务
         /// </summary>
-        public static Func<HttpRequestMessage, X509Certificate2, X509Chain, SslPolicyErrors, bool> ValidateServerCertificate = delegate { return true; };
+        public static Func<HttpRequestMessage, X509Certificate2?, X509Chain?, SslPolicyErrors, bool> ServerCertificateCustomValidationCallback = ServerCertificateCustomValidation;
         /// <summary>
-        /// 内置SSL证书检查服务
+        /// 内置SSL证书检查服务（放通内部自签CA）
         /// </summary>
-        public static Func<HttpRequestMessage, X509Certificate2, X509Chain, SslPolicyErrors, bool> ServerCertificateCustomValidationCallback = ValidateServerCertificate;
+        /// <param name="requestMessage"></param>
+        /// <param name="certificate"></param>
+        /// <param name="chain"></param>
+        /// <param name="sslErrors"></param>
+        /// <returns></returns>
+        private static bool ServerCertificateCustomValidation(HttpRequestMessage requestMessage, X509Certificate2? certificate, X509Chain? chain, SslPolicyErrors sslErrors)
+        {
+            if (sslErrors == SslPolicyErrors.None)
+            {
+                return true;
+            }
+            if (chain != null && chain.ChainPolicy != null && chain.ChainPolicy.ExtraStore != null && chain.ChainPolicy.ExtraStore.Count > 0)
+            {
+                var print = chain?.ChainPolicy?.ExtraStore?.LastOrDefault()?.Thumbprint.ToLower();
+                if (print == "ff32d07177d55d328a1307595ca21331e1b8149f" || print == "c7a791caaf68b5b46bde11175463f11071fa8675")
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         /// <summary>
         /// 关闭服务端SSL证书检查
         /// </summary>
         public static void CloseServerCertificateValidation()
         {
-            XCore.ServerCertificateCustomValidationCallback = delegate { return true; };
+            XCore.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
             System.Net.ServicePointManager.ServerCertificateValidationCallback = new System.Net.Security.RemoteCertificateValidationCallback(delegate { return true; });
         }
 
         #region 系统信息
         private static Int64 nowUnix = 0;
+        private static Int16 microNode = 0;
         private static String startupTime = null;
         private static String startupRoot = null;
+        private static String sessionEncryptKey = null;
         private static String _XServerId = null;
         private static String _XServerIP = null;
         private static String _WebNode = null;
         private static String _WebHost = null;
+        private static String _Webroxy = null;
         /// <summary>
         /// 当前系统Unix时间戳
         /// </summary>
@@ -290,6 +315,29 @@ namespace Wlniao
                 return Config.GetConfigs("WLN_DEVTEST").ToLower() == "true";
             }
         }
+
+        /// <summary>
+        /// 是否微服务允许节点
+        /// </summary>
+        public static Boolean IsMicroservicesNode
+        {
+            get
+            {
+                if (microNode == 0)
+                {
+                    if (Environment.GetEnvironmentVariable("MicroservicesNode") == "true")
+                    {
+                        microNode = 1;
+                    }
+                    else
+                    {
+                        microNode = -1;
+                    }
+                }
+                return microNode > 0;
+            }
+        }
+
         /// <summary>
         /// 服务器Id
         /// </summary>
@@ -373,11 +421,7 @@ namespace Wlniao
             {
                 if (_WebNode == null)
                 {
-                    _WebNode = Config.GetConfigs("WLN_NODE");
-                    if (string.IsNullOrEmpty(_WebNode))
-                    {
-                        _WebNode = "xcore";
-                    }
+                    _WebNode = Config.GetConfigs("WLN_NODE", "xcore");
                 }
                 return _WebNode;
             }
@@ -391,12 +435,44 @@ namespace Wlniao
             {
                 if (_WebHost == null)
                 {
-                    _WebHost = Config.GetConfigs("WLN_HOST");
+                    _WebHost = Config.GetConfigs("WLN_HOST", "http://127.0.0.1:" + ListenPort);
                 }
                 return _WebHost;
             }
-		}
-		#endregion
+        }
+        /// <summary>
+        /// Webroxy代理服务器地址
+        /// </summary>
+        public static string Webroxy
+        {
+            get
+            {
+                if (_Webroxy == null)
+                {
+                    _Webroxy = Config.GetConfigs("Webroxy");
+                }
+                return _Webroxy;
+            }
+        }
+        /// <summary>
+        /// 根据配置信息计算得出相对固定的加密密钥
+        /// </summary>
+        public static string SessionEncryptKey
+        {
+            get
+            {
+                if (sessionEncryptKey == null)
+                {
+                    sessionEncryptKey = Config.GetConfigs("SessionEncryptKey");
+                    if (string.IsNullOrEmpty(sessionEncryptKey))
+                    {
+                        sessionEncryptKey = Encryptor.Md5Encryptor16(WebNode + WebHost + DbConnectInfo.WLN_CONNSTR_TYPE + DbConnectInfo.WLN_CONNSTR_NAME).ToLower();
+                    }
+                }
+                return sessionEncryptKey;
+            }
+        }
+        #endregion
 
-	}
+    }
 }
