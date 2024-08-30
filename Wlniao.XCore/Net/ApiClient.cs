@@ -124,7 +124,7 @@ namespace Wlniao.Net
             {
                 var request = new HttpRequestMessage(HttpMethod.Post, url);
                 request.Headers.Date = DateTime.UtcNow;
-                request.Headers.UserAgent.Add(new System.Net.Http.Headers.ProductInfoHeaderValue("Wlniao-XCore-XServer", "8.0.25"));
+                request.Headers.UserAgent.Add(new System.Net.Http.Headers.ProductInfoHeaderValue("Wlniao-XCore-XServer", "8.0.32"));
                 if (!string.IsNullOrEmpty(XCore.Webroxy))
                 {
                     request.Headers.TryAddWithoutValidation("X-Webroxy", uri.Host);

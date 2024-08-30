@@ -111,16 +111,16 @@ namespace Wlniao.Log
         /// <param name="topic"></param>
         /// <param name="message"></param>
         /// <param name="log_level"></param>
-        public void Topic(String topic, String message, LogLevel log_level = LogLevel.Information)
+        public void Topic(String topic, String message, LogLevel log_level)
         {
             var color = ConsoleColor.DarkGray;
             if (log_level == LogLevel.Information)
             {
-                color = ConsoleColor.White;
+                color = ConsoleColor.Gray;
             }
             else if (log_level == LogLevel.Debug)
             {
-                color = ConsoleColor.DarkBlue;
+                color = ConsoleColor.White;
             }
             else if (log_level == LogLevel.Error)
             {

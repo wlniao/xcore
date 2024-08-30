@@ -24,6 +24,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
 namespace Wlniao
 {
     /// <summary>
@@ -96,23 +97,69 @@ namespace Wlniao
 					dic.Add(key, value);
 				}
 			}
-		}
-		/// <summary>
-		/// 
-		/// </summary>
-		/// <param name="dic"></param>
-		/// <param name="key"></param>
-		/// <param name="Default"></param>
-		/// <returns></returns>
-		public static string GetString(this Dictionary<string, string> dic, string key, string Default = "")
+        }
+
+        /// <summary>
+        /// 仅当值为空时才赋值
+        /// </summary>
+        /// <param name="dic"></param>
+        /// <param name="key"></param>
+        /// <param name="value"></param>
+        public static void PutOnlyEmpty(this Dictionary<string, string> dic, string key, string value)
         {
-            if (dic != null && dic.ContainsKey(key))
+            if (dic == null)
+            {
+                dic = new Dictionary<string, string> { { key, value } };
+            }
+            else if (!dic.ContainsKey(key))
+            {
+                dic.TryAdd(key, value);
+            }
+            else if (string.IsNullOrEmpty(dic[key]))
+            {
+                dic[key] = value;
+            }
+        }
+
+        /// <summary>
+        /// 仅当值为空时才赋值
+        /// </summary>
+        /// <param name="dic"></param>
+        /// <param name="key"></param>
+        /// <param name="value"></param>
+        public static void PutOnlyEmpty(this Dictionary<string, object> dic, string key, object value)
+        {
+            if (dic == null)
+            {
+                dic = new Dictionary<string, object> { { key, value } };
+            }
+            else if (!dic.ContainsKey(key))
+            {
+                dic.TryAdd(key, value);
+            }
+            else if (dic[key] == null || (dic[key] is string && string.IsNullOrEmpty(dic[key] as string)))
+            {
+                dic[key] = value;
+            }
+        }
+
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="dic"></param>
+        /// <param name="key"></param>
+        /// <param name="defaultVal"></param>
+        /// <param name="allowEmpty"></param>
+        /// <returns></returns>
+        public static string GetString(this Dictionary<string, string> dic, string key, string defaultVal = "", bool allowEmpty = true)
+        {
+            if (dic != null && dic.ContainsKey(key) && (allowEmpty || !string.IsNullOrEmpty(dic[key])))
             {
                 return dic[key];
             }
             else
             {
-                return Default;
+                return defaultVal;
             }
         }
         /// <summary>
@@ -120,19 +167,47 @@ namespace Wlniao
         /// </summary>
         /// <param name="dic"></param>
         /// <param name="key"></param>
-        /// <param name="Default"></param>
+        /// <param name="defaultVal"></param>
+        /// <param name="allowEmpty"></param>
         /// <returns></returns>
-        public static object GetValue(this Dictionary<string, object> dic, string key, string Default = "")
+        public static string GetString(this Dictionary<string, object> dic, string key, string defaultVal = "", bool allowEmpty = true)
         {
             if (dic != null && dic.ContainsKey(key))
+            {
+                var svalue = "";
+                try
+                {
+                    svalue = dic[key] == null ? "" : dic[key].ToString();
+                }
+                catch { svalue = ""; }
+                if (allowEmpty || !string.IsNullOrEmpty(svalue))
+                {
+                    return svalue;
+                }
+            }
+            return defaultVal;
+        }
+
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="dic"></param>
+        /// <param name="key"></param>
+        /// <param name="defaultVal"></param>
+        /// <param name="allowEmpty"></param>
+        /// <returns></returns>
+        public static object GetValue(this Dictionary<string, object> dic, string key, string defaultVal = "", bool allowEmpty = true)
+        {
+            if (dic != null && dic.ContainsKey(key) && (allowEmpty || dic[key] != null))
             {
                 return dic[key];
             }
             else
             {
-                return Default;
+                return defaultVal;
             }
         }
+
         /// <summary>
         /// 
         /// </summary>
@@ -163,29 +238,6 @@ namespace Wlniao
                 catch { }
             }
             return Default;
-        }
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="dic"></param>
-        /// <param name="key"></param>
-        /// <param name="defaultValue"></param>
-        /// <returns></returns>
-        public static string GetString(this Dictionary<string, object> dic, string key, string defaultValue = "")
-        {
-            if (dic != null && dic.ContainsKey(key))
-            {
-                object obj = dic[key];
-                if (obj == null)
-                {
-                    return "";
-                }
-                return dic[key].ToString();
-            }
-            else
-            {
-                return defaultValue;
-            }
         }
         /// <summary>
         /// 

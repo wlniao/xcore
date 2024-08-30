@@ -76,7 +76,7 @@ namespace Wlniao.Log
         {
             if (Level <= LogLevel.Debug)
             {
-                Loger.Console(string.Format("{0} => {1}", DateTools.Format(), message), ConsoleColor.DarkBlue);
+                Loger.Console(string.Format("{0} => {1}", DateTools.Format(), message), ConsoleColor.White);
             }
         }
         /// <summary>
@@ -88,7 +88,7 @@ namespace Wlniao.Log
             if (Level <= LogLevel.Information)
             {
                 Write("info", message);
-                Loger.Console(string.Format("{0} => {1}", DateTools.Format(), message), ConsoleColor.White);
+                Loger.Console(string.Format("{0} => {1}", DateTools.Format(), message), ConsoleColor.Gray);
             }
         }
         /// <summary>
@@ -134,7 +134,7 @@ namespace Wlniao.Log
         /// <param name="topic"></param>
         /// <param name="message"></param>
         /// <param name="log_level"></param>
-        public void Topic(String topic, String message, LogLevel log_level = LogLevel.Information)
+        public void Topic(String topic, String message, LogLevel log_level)
         {
             Write(topic, message);
             Loger.Console(string.Format("[{0}]{1} => {2}", topic, DateTools.Format(), message), ConsoleColor.DarkGray);
