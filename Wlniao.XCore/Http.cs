@@ -1,12 +1,9 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading.Tasks;
-using Wlniao.Serialization;
 
 namespace Wlniao
 {
@@ -18,7 +15,7 @@ namespace Wlniao
         /// <summary>
         /// 监听的端口
         /// </summary>
-        public Int32 ListenPort = 80;
+        public int ListenPort = 80;
 
         /// <summary>
         /// 请求处理程序
@@ -30,56 +27,62 @@ namespace Wlniao
         /// </summary>
         public class Context
         {
-            private string contentType = "text/plain; charset=utf-8";
+            private string _contentType = "text/plain; charset=utf-8";
             /// <summary>  
             /// 请求时间
             /// </summary>  
-            public Int64 Time { get; set; }
+            public long Time { get; set; }
             /// <summary>  
             /// 响应状态
             /// </summary> 
-            public Int32 StatusCode = 200;
+            public int StatusCode = 200;
             /// <summary>  
             /// 请求路径
             /// </summary>  
-            public String Path { get; set; }
+            public string Path { get; set; }
             /// <summary>  
             /// 请求参数
             /// </summary>  
-            public String Query { get; set; }
+            public string Query { get; set; }
             /// <summary>  
             /// 请求方式
             /// </summary>  
-            public String Method { get; set; }
+            public string Method { get; set; }
             /// <summary>  
             /// 客户端IP
             /// </summary>  
-            public String ClientIP { get; set; }
+            public string ClientIP { get; set; }
             /// <summary>  
             /// 请求内容
             /// </summary>  
-            public String Request { get; set; }
+            public string Request { get; set; }
             /// <summary>  
-            /// 输出内容
+            /// 输出内容（字符串，需由处理器自行序列化；二进制响应请使用 ResponseBytes）。
+            /// 改为 string 以契合 NativeAOT：Start() 不再对 object 做运行时反射式 JSON 序列化，
+            /// 序列化应在处理器已知具体类型的上下文中完成（如 JsonObject / 源生成 JsonSerializerContext）。
             /// </summary>  
-            public Object Response { get; set; }
+            public string Response { get; set; }
+            /// <summary>  
+            /// 原始二进制输出（优先级高于 Response；用于图片、文件等非文本响应）。AOT 安全，不涉及反射。
+            /// </summary>  
+            public byte[] ResponseBytes { get; set; }
             /// <summary>  
             /// 身份令牌
             /// </summary>
-            public String AuthToken { get; set; }
+            public string AuthToken { get; set; }
             /// <summary>  
             /// 输出格式
-            /// </summary>  
-            [Serialization.NotSerialize]
-            public String ContentType
+            /// </summary>
+            [System.Text.Json.Serialization.JsonIgnore]
+            public string ContentType
             {
                 get
                 {
-                    return contentType;
+                    return _contentType;
                 }
                 set
                 {
-                    contentType = string.IsNullOrEmpty(value) ? "application/json; charset=utf-8" : value;
+                    _contentType = string.IsNullOrEmpty(value) ? "application/json; charset=utf-8" : value;
                 }
             }
         }
@@ -87,7 +90,7 @@ namespace Wlniao
         /// <summary>
         /// 
         /// </summary>
-        public Http(Int32 port = 80)
+        public Http(int port = 80)
         {
             ListenPort = port;
             this.Handler = new Action<Context>((ctx) => { Console.WriteLine("default handler unregistered"); });
@@ -113,7 +116,7 @@ namespace Wlniao
                             //通过clientSocket接收数据
                             var start = DateTime.Now;
                             var request = new byte[1024 * 64];
-                            int receiveNumber = socket.Receive(request);
+                            var receiveNumber = socket.Receive(request);
                             if (receiveNumber > 0)
                             {
                                 var encoding = Encoding.UTF8;
@@ -121,7 +124,7 @@ namespace Wlniao
                                 var msg = encoding.GetString(request, 0, receiveNumber);
                                 var ctx = new Context() { Path = "/", Query = "", Request = "", ClientIP = ((IPEndPoint)socket.RemoteEndPoint).Address.MapToIPv4().ToString(), StatusCode = 200, Time = start.Subtract(new DateTime(1970, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)).Ticks / 10000000 };
                                 var req = msg.Substring(0, msg.IndexOf('\n')).Trim('\r').Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                                var idx = msg.IndexOf("\r\n\r\n");
+                                var idx = msg.IndexOf("\r\n\r\n", StringComparison.Ordinal);
                                 if (req.Length == 3)
                                 {
                                     ctx.Method = req[0].ToUpper();
@@ -136,10 +139,10 @@ namespace Wlniao
                                         ctx.Query = tos[1];
                                     }
                                 }
-                                if (msg.IndexOf("\r\nToken: ") > 0)
+                                if (msg.IndexOf("\r\nToken: ", StringComparison.Ordinal) > 0)
                                 {
-                                    var txt = msg.Substring(msg.IndexOf("\r\nToken: ") + 9);
-                                    ctx.AuthToken = txt.Substring(0, txt.IndexOf("\r\n"));
+                                    var txt = msg.Substring(msg.IndexOf("\r\nToken: ", StringComparison.Ordinal) + 9);
+                                    ctx.AuthToken = txt.Substring(0, txt.IndexOf("\r\n", StringComparison.Ordinal));
                                 }
                                 if (ctx.Method == "POST" && idx > 0 && idx + 4 < msg.Length)
                                 {
@@ -158,18 +161,11 @@ namespace Wlniao
                                 sb.Append("Date: " + DateTime.UtcNow.ToString("r") + "\r\n");
                                 sb.Append("Server: wlniao/1.0\r\n");
                                 sb.Append("X-UseTime: " + DateTime.Now.Subtract(start).TotalMilliseconds.ToString("F2") + "ms\r\n");
-                                var data = ctx.Response as byte[];
-                                if (data == null)
+                                // AOT 安全：Response 为已序列化的字符串，ResponseBytes 为原始字节，均不涉及运行时反射
+                                var data = ctx.ResponseBytes;
+                                if (data == null && !string.IsNullOrEmpty(ctx.Response))
                                 {
-                                    if (ctx.Response is string)
-                                    {
-                                        data = encoding.GetBytes(ctx.Response.ToString());
-                                    }
-                                    else if (ctx.Response != null)
-                                    {
-                                        ctx.ContentType = "application/json; charset=utf-8";
-                                        data = encoding.GetBytes(JsonString.Convert(ctx.Response));
-                                    }
+                                    data = encoding.GetBytes(ctx.Response);
                                 }
                                 if (data != null)
                                 {
@@ -188,7 +184,7 @@ namespace Wlniao
                         }
                         catch (Exception ex)
                         {
-                            log.Error("Error:" + ex.Message);
+                            Log.Loger.Error("Error:" + ex.Message);
                         }
                         finally
                         {

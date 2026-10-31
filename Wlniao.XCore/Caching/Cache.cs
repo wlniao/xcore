@@ -21,9 +21,9 @@
 ===============================================================================*/
 
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
+using System.Text.Json.Serialization.Metadata;
+using Wlniao.IO;
+using Wlniao.Log;
 
 namespace Wlniao.Caching
 {
@@ -32,33 +32,33 @@ namespace Wlniao.Caching
     /// </summary>
     public class Cache
     {
+        private static object olock = new object();
         private static CacheType ctype = CacheType.None;
         internal static CacheType cType
         {
             get
             {
-                if (ctype == CacheType.None)
+                lock (olock)
                 {
-                    var cacheType = Config.GetConfigs("WLN_CACHE", "auto").ToLower();
-                    if (cacheType == "auto" && Redis.CanUse)
+                    if (ctype == CacheType.None)
                     {
-                        ctype = CacheType.Redis;
-                    }
-                    else if (cacheType == "redis")
-                    {
-                        ctype = CacheType.Redis;
-                    }
-                    else if (cacheType.Contains("file"))
-                    {
-                        ctype = CacheType.InFile;
-                    }
-                    else if (cacheType.Contains("memory"))
-                    {
-                        ctype = CacheType.InMemory;
-                    }
-                    else
-                    {
-                        ctype = CacheType.InMemory;
+                        var cacheType = Config.GetConfigs("WLN_CACHE", "auto").ToLower();
+                        if (cacheType == "redis" || (cacheType == "auto" && Redis.CanUse))
+                        {
+                            ctype = CacheType.Redis;
+                        }
+                        else if (cacheType.Contains("file"))
+                        {
+                            ctype = CacheType.InFile;
+                        }
+                        else if (cacheType.Contains("memory"))
+                        {
+                            ctype = CacheType.InMemory;
+                        }
+                        else
+                        {
+                            ctype = CacheType.InMemory;
+                        }
                     }
                 }
                 return ctype;
@@ -111,164 +111,122 @@ namespace Wlniao.Caching
         /// <param name="value"></param>
         /// <param name="expireSeconds">缓存过期时间（秒）</param>
         /// <returns></returns>
-        public static Boolean Set(String key, String value, int expireSeconds = 86400)
+        public static bool Set(string key, string value, int expireSeconds = 86400)
         {
-            if (cType == CacheType.Redis)
+            return cType switch
             {
-                return Redis.Set(key, value, expireSeconds);
-            }
-            else if (cType == CacheType.InFile)
-            {
-                return FileCache.Set(key, value, expireSeconds);
-            }
-            else
-            {
-                return InMemory.Set(key, value, expireSeconds);
-            }
+                CacheType.Redis => Redis.Set(key, value, expireSeconds),
+                CacheType.InFile => FileCache.Set(key, value, expireSeconds),
+                _ => InMemory.Set(key, value, expireSeconds)
+            };
         }
 
         /// <summary>
-        /// 缓存一个对象实例
+        /// 缓存一个对象实例（AOT 安全：通过源生成的 JsonTypeInfo&lt;T&gt; 完成序列化，不依赖运行时反射）
         /// </summary>
-        /// <typeparam name="T"></typeparam>
+        /// <typeparam name="T">缓存值类型</typeparam>
         /// <param name="key">缓存的Key值</param>
         /// <param name="obj">要缓存的对象</param>
+        /// <param name="typeInfo">源生成的 JSON 元数据（在 JsonSerializerContext 中声明）</param>
         /// <param name="expireSeconds">缓存过期时间（秒）</param>
         /// <returns></returns>
-        public static Boolean Set<T>(String key, T obj, int expireSeconds = 86400)
+        public static bool Set<T>(string key, T obj, JsonTypeInfo<T> typeInfo, int expireSeconds = 86400)
         {
-            if (cType == CacheType.Redis)
+            return cType switch
             {
-                return Redis.Set<T>(key, obj, expireSeconds);
-            }
-            else if (cType == CacheType.InFile)
-            {
-                return FileCache.Set<T>(key, obj, expireSeconds);
-            }
-            else
-            {
-                return InMemory.Set<T>(key, obj, expireSeconds);
-            }
+                CacheType.Redis => Redis.Set(key, obj, typeInfo, expireSeconds),
+                CacheType.InFile => FileCache.Set(key, obj, typeInfo, expireSeconds),
+                _ => InMemory.Set(key, obj, typeInfo, expireSeconds)
+            };
         }
 
         /// <summary>
         /// 删除缓存内容
         /// </summary>
         /// <param name="key"></param>
-        public static Boolean Del(String key)
+        public static bool Del(string key)
         {
-            if (cType == CacheType.Redis)
+            return cType switch
             {
-                return Redis.KeyDelete(key);
-            }
-            else if (cType == CacheType.InFile)
-            {
-                return FileCache.Del(key);
-            }
-            else
-            {
-                return InMemory.Del(key);
-            }
+                CacheType.Redis => Redis.KeyDelete(key),
+                CacheType.InFile => FileCache.Del(key),
+                _ => InMemory.Del(key)
+            };
         }
 
         /// <summary>
         /// 判断是否存在缓存项
         /// </summary>
         /// <param name="key"></param>
-        public static Boolean Exists(String key)
+        public static bool Exists(string key)
         {
-            if (cType == CacheType.Redis)
+            return cType switch
             {
-                return Redis.KeyExists(key);
-            }
-            else if (cType == CacheType.InFile)
-            {
-                return FileCache.Exists(key);
-            }
-            else
-            {
-                return InMemory.Exists(key);
-            }
+                CacheType.Redis => Redis.KeyExists(key),
+                CacheType.InFile => FileCache.Exists(key),
+                _ => InMemory.Exists(key)
+            };
         }
 
         /// <summary>
         /// 获取一个缓存项
         /// </summary>
         /// <param name="key"></param>
-        public static String Get(String key)
+        public static string Get(string key)
         {
-            if (cType == CacheType.Redis)
+            return cType switch
             {
-                return Redis.Get(key);
-            }
-            else if (cType == CacheType.InFile)
-            {
-                return FileCache.Get(key);
-            }
-            else
-            {
-                return InMemory.Get(key);
-            }
+                CacheType.Redis => Redis.Get(key),
+                CacheType.InFile => FileCache.Get(key),
+                _ => InMemory.Get(key)
+            };
         }
         /// <summary>
         /// 获取一个缓存项（允许null）
         /// </summary>
         /// <param name="key"></param>
-        public static String GetAllowNull(String key)
+        public static string GetAllowNull(string key)
         {
-            if (cType == CacheType.Redis)
+            return cType switch
             {
-                return Redis.Get(key);
-            }
-            else if (cType == CacheType.InFile)
-            {
-                return FileCache.Get(key);
-            }
-            else
-            {
-                return InMemory.GetAllowNull(key);
-            }
+                CacheType.Redis => Redis.Get(key),
+                CacheType.InFile => FileCache.Get(key),
+                _ => InMemory.GetAllowNull(key)
+            };
         }
+
         /// <summary>
-        /// 获取一个缓存项
+        /// 获取一个缓存项（AOT 安全：通过源生成的 JsonTypeInfo&lt;T&gt; 完成反序列化，不依赖运行时反射）
         /// </summary>
-        /// <typeparam name="T"></typeparam>
-        /// <param name="key"></param>
+        /// <typeparam name="T">缓存值类型</typeparam>
+        /// <param name="key">缓存的Key值</param>
+        /// <param name="typeInfo">源生成的 JSON 元数据（在 JsonSerializerContext 中声明）</param>
         /// <returns></returns>
-        public static T Get<T>(String key)
+        public static T Get<T>(string key, JsonTypeInfo<T> typeInfo)
         {
-            if (cType == CacheType.Redis)
+            return cType switch
             {
-                return Redis.Get<T>(key);
-            }
-            else if (cType == CacheType.InFile)
-            {
-                return FileCache.Get<T>(key);
-            }
-            else
-            {
-                return InMemory.Get<T>(key);
-            }
+                CacheType.Redis => Redis.Get(key, typeInfo),
+                CacheType.InFile => FileCache.Get(key, typeInfo),
+                _ => InMemory.Get(key, typeInfo)
+            };
         }
 
 
-        private static string cachePath = null;
+        private static string _cachePath = null;
         /// <summary>
         /// 
         /// </summary>
         public static string CachePath
         {
-            get
-            {
-                return cachePath;
-            }
+            get => _cachePath;
             set
             {
-                cachePath = IO.PathTool.Map(value.TrimEnd('/').TrimEnd('\\') + "/");
-                if (System.IO.Directory.Exists(cachePath))
+                _cachePath = IO.PathTool.Map(value.TrimEnd('/').TrimEnd('\\') + "/");
+                if (System.IO.Directory.Exists(_cachePath))
                 {
                     var t = DateTime.Now.AddDays(-1);
-                    foreach (var path in System.IO.Directory.GetFiles(cachePath))
+                    foreach (var path in System.IO.Directory.GetFiles(_cachePath))
                     {
                         try
                         {
@@ -278,12 +236,15 @@ namespace Wlniao.Caching
                                 fi.Delete();
                             }
                         }
-                        catch { }
+                        catch (Exception ex)
+                        {
+                            Loger.Error($"{ex.Message}{Environment.NewLine}{ex.StackTrace}");
+                        }
                     }
                 }
                 else
                 {
-                    System.IO.Directory.CreateDirectory(cachePath);
+                    System.IO.Directory.CreateDirectory(_cachePath);
                 }
             }
         }
@@ -294,15 +255,15 @@ namespace Wlniao.Caching
         /// <param name="key"></param>
         /// <param name="value"></param>
         /// <returns></returns>
-        public static Boolean LocalSet(String key, String value)
+        public static bool LocalSet(string key, string value)
         {
-            if (cachePath == null)
+            if (_cachePath == null)
             {
                 return false;
             }
             try
             {
-                File.Write(CachePath + key, value);
+                FileEx.Write(CachePath + key, value);
                 return true;
             }
             catch { return false; }
@@ -312,16 +273,16 @@ namespace Wlniao.Caching
         /// </summary>
         /// <param name="key"></param>
         /// <param name="expireSeconds">缓存过期时间（秒）</param>
-        public static String LocalGet(String key, int expireSeconds = 86400)
+        public static string LocalGet(string key, int expireSeconds = 86400)
         {
-            if (cachePath == null)
+            if (_cachePath == null)
             {
                 throw new Exception("");
             }
-            var fileinfo = new System.IO.FileInfo(CachePath + key);
-            if (fileinfo.Exists && fileinfo.LastWriteTime.AddSeconds(expireSeconds) > DateTime.Now)
+            var fileInfo = new System.IO.FileInfo(CachePath + key);
+            if (fileInfo.Exists && fileInfo.LastWriteTime.AddSeconds(expireSeconds) > DateTime.Now)
             {
-                return File.Read(fileinfo.FullName);
+                return FileEx.Read(fileInfo.FullName);
             }
             return "";
         }

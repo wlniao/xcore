@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
@@ -6,7 +6,9 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Net.Http;
 using System.Globalization;
-using System.Runtime.Serialization;
+using System.Threading.Tasks;
+using Wlniao.IO;
+using Wlniao.Text;
 
 namespace Wlniao.XServer
 {
@@ -55,7 +57,7 @@ namespace Wlniao.XServer
                     _XStorageType = Config.GetSetting("XStorageType", "local").ToLower();
                     if (_XStorageType != "local" && string.IsNullOrEmpty(XStorageUrl))
                     {
-                        log.Error("请先设置XStorageUrl参数");
+                        Log.Loger.Error("请先设置XStorageUrl参数");
                     }
                 }
                 return _XStorageType;
@@ -76,7 +78,7 @@ namespace Wlniao.XServer
                     {
                         _XStorageUrl = "";
                     }
-                    else if (temp.IndexOf("//") >= 0)
+                    else if (temp.IndexOf("//", StringComparison.Ordinal) >= 0)
                     {
                         _XStorageUrl = temp.TrimEnd('/');
                     }
@@ -102,7 +104,7 @@ namespace Wlniao.XServer
                     {
                         if (string.IsNullOrEmpty(XStorageUrl))
                         {
-                            _XStorageUrls = new string[0];
+                            _XStorageUrls = Array.Empty<string>();
                         }
                         else if (XStorageUrl.StartsWith("//"))
                         {
@@ -141,9 +143,9 @@ namespace Wlniao.XServer
             {
                 SourceUrl = "";
             }
-            else if (SourceUrl.IndexOf("//") >= 0)
+            else if (SourceUrl.IndexOf("//", StringComparison.Ordinal) >= 0)
             {
-                SourceUrl = SourceUrl.Substring(SourceUrl.IndexOf("//") + 2);
+                SourceUrl = SourceUrl.Substring(SourceUrl.IndexOf("//", StringComparison.Ordinal) + 2);
                 SourceUrl = SourceUrl.Substring(SourceUrl.IndexOf('/'));
             }
             else if (SourceUrl.IndexOf('/') != 0)
@@ -218,7 +220,7 @@ namespace Wlniao.XServer
             {
                 return "";
             }
-            else if (SourceUrl.IndexOf("//") < 0)
+            else if (SourceUrl.IndexOf("//", StringComparison.Ordinal) < 0)
             {
                 SourceUrl = ConvertUrlToStorage(SourceUrl);
                 SourceUrl = XStorageUrl + SourceUrl;
@@ -250,56 +252,52 @@ namespace Wlniao.XServer
         /// <summary>
         /// 还原HTML内容中的图片地址
         /// </summary>
-        /// <param name="DataStr"></param>
+        /// <param name="dataStr"></param>
         /// <returns></returns>
-        public static string ConvertHtmlToFullUrl(string DataStr)
+        public static string ConvertHtmlToFullUrl(string dataStr)
         {
-            if (string.IsNullOrEmpty(DataStr))
-            {
-                return "";
-            }
-            return DataStr.Replace("src=\"/", "src=\"" + XStorageUrl + "/");
+            return string.IsNullOrEmpty(dataStr) ? "" : dataStr.Replace("src=\"/", "src=\"" + XStorageUrl + "/");
         }
         /// <summary>
         /// 还原HTML内容中的图片地址
         /// </summary>
-        /// <param name="DataStr"></param>
+        /// <param name="dataStr"></param>
         /// <param name="darwing"></param>
         /// <param name="suffix"></param>
         /// <returns></returns>
-        public static string ConvertHtmlToFullUrl(string DataStr, bool darwing = false, string suffix = "")
+        public static string ConvertHtmlToFullUrl(string dataStr, bool darwing = false, string suffix = "")
         {
-            if (string.IsNullOrEmpty(DataStr))
+            if (string.IsNullOrEmpty(dataStr))
             {
                 return "";
             }
-            DataStr = strUtil.HtmlDecode(DataStr);
-            DataStr = DataStr.Replace("src=\"/", "src=\"" + XStorageUrl + "/");
+            dataStr = StringUtil.HtmlDecode(dataStr);
+            dataStr = dataStr.Replace("src=\"/", "src=\"" + XStorageUrl + "/");
             if (darwing)
             {
-                var _temp = "";
-                var lines = DataStr.Split(new[] { "src=\"" }, StringSplitOptions.RemoveEmptyEntries);
+                var temp = "";
+                var lines = dataStr.Split(new[] { "src=\"" }, StringSplitOptions.RemoveEmptyEntries);
                 foreach (var line in lines)
                 {
-                    if (string.IsNullOrEmpty(_temp))
+                    if (string.IsNullOrEmpty(temp))
                     {
-                        _temp = line;
+                        temp = line;
                     }
                     else if (line.StartsWith(XStorageUrl))
                     {
                         var _line = line.Replace(".jpg\"", ".jpg" + (string.IsNullOrEmpty(suffix) ? Suffix : suffix) + "\"");
                         _line = _line.Replace(".png\"", ".png" + (string.IsNullOrEmpty(suffix) ? Suffix : suffix) + "\"");
                         _line = _line.Replace(".gif\"", ".gif" + (string.IsNullOrEmpty(suffix) ? Suffix : suffix) + "\"");
-                        _temp += "src=\"" + _line;
+                        temp += "src=\"" + _line;
                     }
                     else
                     {
-                        _temp += "src=\"" + line;
+                        temp += "src=\"" + line;
                     }
                 }
-                DataStr = _temp;
+                dataStr = temp;
             }
-            return DataStr;
+            return dataStr;
         }
 
         /// <summary>
@@ -308,53 +306,56 @@ namespace Wlniao.XServer
         /// <param name="FileName"></param>
         /// <param name="url"></param>
         /// <returns></returns>
-        public static Boolean SaveUrl(String FileName, String url)
+        public static bool SaveUrl(string FileName, string url)
         {
-            using (var client = new System.Net.Http.HttpClient())
+            // 使用异步版本的同步包装
+            return SaveUrlAsync(FileName, url).GetAwaiter().GetResult();
+        }
+        
+        /// <summary>
+        /// 异步保存在线文件
+        /// </summary>
+        /// <param name="fileName"></param>
+        /// <param name="url"></param>
+        /// <returns></returns>
+        public static async Task<bool> SaveUrlAsync(string fileName, string url)
+        {
+            try
             {
-                try
+                var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, url);
+                request.Headers.Date = DateTime.UtcNow;
+                var response = await Wlniao.Net.HttpClientManager.SharedInstance.SendAsync(request);
+                var data = await response.Content.ReadAsByteArrayAsync();
+                if (data != null)
                 {
-                    byte[] data = null;
-                    var reqest = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, url);
-                    reqest.Headers.Date = DateTime.UtcNow;
-                    client.SendAsync(reqest).ContinueWith((requestTask) =>
+                    if (XStorageType == "local")
                     {
-                        requestTask.Result.Content.ReadAsByteArrayAsync().ContinueWith((readTask) =>
+                        var toFileName = IO.PathTool.Map(UploadPath, fileName);
+                        var toFilePath = System.IO.Path.GetDirectoryName(toFileName);
+                        var toFileExt = System.IO.Path.GetExtension(toFileName);
+                        if (!Directory.Exists(toFilePath))
                         {
-                            data = readTask.Result;
-                        }).Wait();
-                    }).Wait();
-                    if (data != null)
-                    {
-                        if (XStorageType == "local")
-                        {
-                            string toFileName = IO.PathTool.Map(UploadPath, FileName);
-                            string toFilePath = System.IO.Path.GetDirectoryName(toFileName);
-                            string toFileExt = System.IO.Path.GetExtension(toFileName);
-                            if (!Directory.Exists(toFilePath))
-                            {
-                                Directory.CreateDirectory(toFilePath);
-                            }
-                            else if (File.Exists(toFileName))
-                            {
-                                File.Delete(toFileName);
-                            }
-                            using (var fs = new System.IO.FileStream(toFileName, FileMode.CreateNew))
-                            {
-                                fs.Write(data, 0, data.Length);
-                                return true;
-                            }
+                            Directory.CreateDirectory(toFilePath);
                         }
-                        else
+                        else if (FileEx.Exists(toFileName))
                         {
-                            return Upload(UploadPath + FileName, data);
+                            FileEx.Delete(toFileName);
+                        }
+                        using (var fs = new System.IO.FileStream(toFileName, FileMode.CreateNew))
+                        {
+                            fs.Write(data, 0, data.Length);
+                            return true;
                         }
                     }
+                    else
+                    {
+                        return Upload(UploadPath + fileName, data);
+                    }
                 }
-                catch (Exception ex)
-                {
-                    log.Error(ex.Message);
-                }
+            }
+            catch (Exception ex)
+            {
+                Log.Loger.Error(ex.Message);
             }
             return false;
         }
@@ -364,9 +365,9 @@ namespace Wlniao.XServer
         /// <param name="FileName"></param>
         /// <param name="stream"></param>
         /// <returns></returns>
-        public static Boolean Upload(String FileName, System.IO.Stream stream)
+        public static bool Upload(string FileName, System.IO.Stream stream)
         {
-            var rlt = Upload(FileName, cvt.ToBytes(stream));
+            var rlt = Upload(FileName, Convert.ToBytes(stream));
             stream.Dispose();
             return rlt;
         }
@@ -376,7 +377,7 @@ namespace Wlniao.XServer
         /// <param name="FileName"></param>
         /// <param name="data"></param>
         /// <returns></returns>
-        public static Boolean Upload(String FileName, byte[] data)
+        public static bool Upload(string FileName, byte[] data)
         {
             try
             {
@@ -445,12 +446,12 @@ namespace Wlniao.XServer
                 }
                 else
                 {
-                    log.Warn("参数“XStorageType”配置无效，请重新配置");
+                    Log.Loger.Warn("参数“XStorageType”配置无效，请重新配置");
                 }
             }
             catch (Exception ex)
             {
-                log.Error(ex.Message);
+                Log.Loger.Error(ex.Message);
             }
             return false;
         }
@@ -461,7 +462,7 @@ namespace Wlniao.XServer
         /// <param name="absolutePath">文件的绝对路径</param>
         /// <param name="data"></param>
         /// <returns></returns>
-        public static Boolean UploadLocal(String absolutePath, byte[] data)
+        public static bool UploadLocal(string absolutePath, byte[] data)
         {
             try
             {
@@ -479,7 +480,7 @@ namespace Wlniao.XServer
             }
             catch (Exception ex)
             {
-                log.Error(ex.Message);
+                Log.Loger.Error(ex.Message);
             }
             return false;
         }
@@ -488,29 +489,34 @@ namespace Wlniao.XServer
         /// </summary>
         /// <param name="FileName"></param>
         /// <returns></returns>
-        public static Byte[] Read(String FileName)
+        public static byte[] Read(string FileName)
         {
             byte[] buffur = null;
-            if (File.Exists(FileName))
+            if (FileEx.Exists(FileName))
             {
-                var fs = new FileStream(FileName.StartsWith(UploadPath) ? FileName : UploadPath + FileName, FileMode.Open, FileAccess.Read);
-                try
+                var filePath = FileName.StartsWith(UploadPath) ? FileName : UploadPath + FileName;
+                using (var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read))
                 {
-                    buffur = new byte[fs.Length];
-                    fs.Read(buffur, 0, (int)fs.Length);
-                }
-                finally
-                {
-                    if (fs != null)
+                    if (fs.Length > int.MaxValue)
                     {
-                        //关闭资源
-                        fs.Dispose();
+                        throw new IOException("文件过大，无法一次性读取");
+                    }
+                    buffur = new byte[fs.Length];
+                    var bytesRead = 0;
+                    var totalBytesRead = 0;
+                    while (totalBytesRead < buffur.Length && (bytesRead = fs.Read(buffur, totalBytesRead, buffur.Length - totalBytesRead)) > 0)
+                    {
+                        totalBytesRead += bytesRead;
+                    }
+                    if (totalBytesRead < buffur.Length)
+                    {
+                        Array.Resize(ref buffur, totalBytesRead);
                     }
                 }
             }
             if (buffur == null && XStorageType == "upyun")
             {
-                buffur = cvt.ToBytes(Upyun.ReadFile(FileName));
+                buffur = Convert.ToBytes(Upyun.ReadFile(FileName));
             }
             return buffur;
         }
@@ -522,7 +528,7 @@ namespace Wlniao.XServer
             /// <summary>
             /// 本地存储的路径
             /// </summary>
-            public static String Path
+            public static string Path
             {
                 get
                 {
@@ -535,10 +541,10 @@ namespace Wlniao.XServer
         /// </summary>
         public static class Upyun
         {
-            internal static String bucketname = null;
-            internal static String username = null;
-            internal static String password = null;
-            internal static String formapi = null;
+            internal static string bucketname = null;
+            internal static string username = null;
+            internal static string password = null;
+            internal static string formapi = null;
             private static bool upAuth = true;
             private static string api_domain = "v0.api.upyun.com";
             private static string DL = "/";
@@ -563,7 +569,7 @@ namespace Wlniao.XServer
             /// <summary>
             /// 是否启用
             /// </summary>
-            private static Boolean canUsing
+            private static bool canUsing
             {
                 get
                 {
@@ -585,7 +591,7 @@ namespace Wlniao.XServer
             /// <param name="expire">过期时间（单位：秒）</param>
             /// <param name="max">文件最大大小</param>
             /// <returns></returns>
-            public static String FormApi(int expire = 5400, int max = 200)
+            public static string FormApi(int expire = 5400, int max = 200)
             {
                 return FormApi(expire, max, null);
             }
@@ -596,7 +602,7 @@ namespace Wlniao.XServer
             /// <param name="max">文件最大大小</param>
             /// <param name="dir">上传目录</param>
             /// <returns></returns>
-            public static String FormApi(int expire, int max, string dir)
+            public static string FormApi(int expire, int max, string dir)
             {
                 Load();
                 max = max * 1024 * 1024;
@@ -617,10 +623,17 @@ namespace Wlniao.XServer
                             dir = dir + "/";
                         }
                     }
-                    var json = "{\"bucket\":\"" + bucketname + "\",\"save-key\":\"" + dir + "{random}{.suffix}\",\"expiration\":\"" + (XCore.NowUnix + expire) + "\"}";
+                    var json = "{\"bucket\":\"" + bucketname + "\",\"save-key\":\"" + dir + "{random}{.suffix}\",\"expiration\":\"" + (DateTools.GetUnix() + expire) + "\"}";
                     var policy = Encryptor.Base64Encrypt(json);
                     var signature = Encryptor.Md5Encryptor32(policy + "&" + formapi);
-                    return Json.ToString(new { to = "upyun", host = XStorageUrl, bucket = bucketname, policy, signature });
+                    return new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["to"] = "upyun",
+                        ["host"] = XStorageUrl,
+                        ["bucket"] = bucketname,
+                        ["policy"] = policy,
+                        ["signature"] = signature
+                    }.ToJsonString(XCore.JsonSerializerOptions);
                 }
                 return "";
             }
@@ -785,13 +798,13 @@ namespace Wlniao.XServer
                     {
                         resp.Content.ReadAsStringAsync().ContinueWith((readTask) =>
                         {
-                            return cvt.ToInt(readTask.Result);
+                            return Convert.ToInt(readTask.Result);
                         }).Wait();
                     }
                 }
                 catch (Exception ex)
                 {
-                    log.Error("Upyun GetFolderUsage Error:" + ex.Message);
+                    Log.Loger.Error("Upyun GetFolderUsage Error:" + ex.Message);
                 }
                 return 0;
             }
@@ -844,17 +857,20 @@ namespace Wlniao.XServer
                             str = str.Replace("\t", "\\");
                             str = str.Replace("\n", "\\");
                             var ss = str.Split('\\');
-                            int i = 0;
+                            var i = 0;
                             while (i < ss.Length)
                             {
-                                FolderItem fi = new FolderItem(ss[i], ss[i + 1], int.Parse(ss[i + 2]), int.Parse(ss[i + 3]));
+                                var fi = new FolderItem(ss[i], ss[i + 1], int.Parse(ss[i + 2]), int.Parse(ss[i + 3]));
                                 AL.Add(fi);
                                 i += 4;
                             }
                         }).Wait();
                     }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    Log.Loger.Error($"读取目录列表异常: {ex.Message}, 堆栈: {ex.StackTrace}");
+                }
                 return AL;
             }
 
@@ -908,7 +924,7 @@ namespace Wlniao.XServer
                 var stream = ReadFile(path);
                 if (stream != null)
                 {
-                    return System.Text.Encoding.UTF8.GetString(cvt.ToBytes(stream));
+                    return System.Text.Encoding.UTF8.GetString(Convert.ToBytes(stream));
                 }
                 return null;
             }
@@ -949,7 +965,7 @@ namespace Wlniao.XServer
                 }
                 catch (Exception ex)
                 {
-                    log.Error("Upyun GetFileInfo Error:" + ex.Message);
+                    Log.Loger.Error("Upyun GetFileInfo Error:" + ex.Message);
                 }
                 return new Hashtable();
             }
@@ -960,8 +976,8 @@ namespace Wlniao.XServer
             /// <returns></returns>
             public static string md5_file(string pathName)
             {
-                string strResult = "";
-                string strHashData = "";
+                var strResult = "";
+                var strHashData = "";
 
                 byte[] arrbytHashValue;
                 var oFileStream = new System.IO.FileStream(pathName, System.IO.FileMode.Open,
@@ -982,11 +998,11 @@ namespace Wlniao.XServer
         public class Aliyun
         {
             private static Aliyun instance = new Aliyun();
-            private String bucket = null;
-            private String ossregion = null;
-            private String ossdomain = null;
-            private String ossaccesskeyid = null;
-            private String ossaccesskeySecret = null;
+            private string bucket = null;
+            private string ossregion = null;
+            private string ossdomain = null;
+            private string ossaccesskeyid = null;
+            private string ossaccesskeySecret = null;
             /// <summary>
             /// 
             /// </summary>
@@ -1002,7 +1018,7 @@ namespace Wlniao.XServer
             /// <summary>
             /// 
             /// </summary>
-            public Aliyun(String bucket, String domain, String accesskeyid, String accesskeySecret)
+            public Aliyun(string bucket, string domain, string accesskeyid, string accesskeySecret)
             {
                 this.bucket = bucket;
                 ossdomain = domain;
@@ -1015,9 +1031,9 @@ namespace Wlniao.XServer
                 if (!string.IsNullOrEmpty(ossdomain))
                 {
                     ossdomain = ossdomain.Trim().Trim('/');
-                    if (ossdomain.IndexOf("://") > 0)
+                    if (ossdomain.IndexOf("://", StringComparison.Ordinal) > 0)
                     {
-                        ossdomain = ossdomain.Substring(ossdomain.IndexOf("://") + 3);
+                        ossdomain = ossdomain.Substring(ossdomain.IndexOf("://", StringComparison.Ordinal) + 3);
                     }
                     var tos = ossdomain.Split('.');
                     var region = tos.Where(o => o.StartsWith("oss-")).FirstOrDefault();
@@ -1042,7 +1058,7 @@ namespace Wlniao.XServer
             /// <summary>
             /// 是否可用
             /// </summary>
-            private Boolean canUsing
+            public bool canUsing
             {
                 get
                 {
@@ -1079,7 +1095,7 @@ namespace Wlniao.XServer
                     //var time = DateTools.ConvertToUtc(1720574407);
                     var days = time.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
                     var date = time.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
-                    var scope = string.Format("{0}/{1}/{2}/aliyun_v4_request", days, ossregion, "oss");
+                    var scope = $"{days}/{ossregion}/{"oss"}/aliyun_v4_request";
                     var payload = "UNSIGNED-PAYLOAD";
                     var contentType = Wlniao.MimeMapping.GetMimeMapping(path);
                     request.Content.Headers.ContentMD5 = MD5.Create().ComputeHash(postData);
@@ -1136,7 +1152,7 @@ namespace Wlniao.XServer
                                     var doc = new System.Xml.XmlDocument();
                                     doc.LoadXml(readTask.Result);
                                     msg = doc.GetElementsByTagName("Message")[0].InnerText;
-                                    log.Debug("XStorage Aliyun：" + msg);
+                                    Log.Loger.Debug("XStorage Aliyun：" + msg);
                                 }
                             }).Wait();
                         }
@@ -1151,7 +1167,7 @@ namespace Wlniao.XServer
             /// <param name="expire">过期时间（单位：秒）</param>
             /// <param name="max">文件最大大小</param>
             /// <returns></returns>
-            public String formApi(int expire = 5400, int max = 200)
+            public string formApi(int expire = 5400, int max = 200)
             {
                 return formApi(null, expire, max);
             }
@@ -1162,7 +1178,7 @@ namespace Wlniao.XServer
             /// <param name="expire">过期时间（单位：秒）</param>
             /// <param name="max">文件最大大小（单位：M）</param>
             /// <returns></returns>
-            public String formApi(string dir, int expire = 5400, int max = 200)
+            public string formApi(string dir, int expire = 5400, int max = 200)
             {
                 if (canUsing)
                 {
@@ -1184,11 +1200,20 @@ namespace Wlniao.XServer
                     }
                     var json = "{\"expiration\":\"" + DateTime.UtcNow.AddSeconds(expire).ToString("yyyy-MM-ddTHH:mm:ssZ") + "\",\"conditions\":[[\"content-length-range\", 0, " + max + "],[\"starts-with\",\"$key\",\"" + dir + "\"]]}";
                     var policy = Encryptor.Base64Encrypt(json);
-                    var bytesPolicy = Wlniao.Text.Encoding.UTF8.GetBytes(policy);
-                    var bytesSecret = Wlniao.Text.Encoding.UTF8.GetBytes(ossaccesskeySecret);
+                    var bytesPolicy = Wlniao.Text.Encodings.UTF8.GetBytes(policy);
+                    var bytesSecret = Wlniao.Text.Encodings.UTF8.GetBytes(ossaccesskeySecret);
                     var signature = System.Convert.ToBase64String(Encryptor.HmacSHA1(bytesPolicy, bytesSecret));
-                    var host = ossdomain.IndexOf("://") < 0 ? "//" + ossdomain : ossdomain;
-                    return Json.ToString(new { to = "oss", host = string.IsNullOrEmpty(XStorageUrl) ? host : XStorageUrl, ossdomain = host, ossaccesskeyid, dir, policy, signature });
+                    var host = ossdomain.IndexOf("://", StringComparison.Ordinal) < 0 ? "//" + ossdomain : ossdomain;
+                    return new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["to"] = "oss",
+                        ["host"] = string.IsNullOrEmpty(XStorageUrl) ? host : XStorageUrl,
+                        ["ossdomain"] = host,
+                        ["ossaccesskeyid"] = ossaccesskeyid,
+                        ["dir"] = dir,
+                        ["policy"] = policy,
+                        ["signature"] = signature
+                    }.ToJsonString(XCore.JsonSerializerOptions);
                 }
                 return "";
             }
@@ -1199,7 +1224,7 @@ namespace Wlniao.XServer
             /// <param name="data"></param>
             /// <param name="message"></param>
             /// <returns></returns>
-            public Boolean writeFile(string path, byte[] data, out string message)
+            public bool writeFile(string path, byte[] data, out string message)
             {
                 message = "";
                 if (canUsing)
@@ -1228,7 +1253,7 @@ namespace Wlniao.XServer
             /// <param name="expire">过期时间（单位：秒）</param>
             /// <param name="max">文件最大大小</param>
             /// <returns></returns>
-            public static String FormApi(int expire = 5400, int max = 200)
+            public static string FormApi(int expire = 5400, int max = 200)
             {
                 return instance.formApi(null, expire, max);
             }
@@ -1239,7 +1264,7 @@ namespace Wlniao.XServer
             /// <param name="expire">过期时间（单位：秒）</param>
             /// <param name="max">文件最大大小（单位：M）</param>
             /// <returns></returns>
-            public static String FormApi(string dir, int expire = 5400, int max = 200)
+            public static string FormApi(string dir, int expire = 5400, int max = 200)
             {
                 return instance.formApi(dir, expire, max);
             }
@@ -1260,10 +1285,10 @@ namespace Wlniao.XServer
         public class QCloud
         {
             private static QCloud instance = new QCloud();
-            private String bucket = null;
-            private String cosdomain = null;
-            private String cosaccesskeyid = null;
-            private String cosaccesskeySecret = null;
+            private string bucket = null;
+            private string cosdomain = null;
+            private string cosaccesskeyid = null;
+            private string cosaccesskeySecret = null;
             /// <summary>
             /// 
             /// </summary>
@@ -1277,7 +1302,7 @@ namespace Wlniao.XServer
             /// <summary>
             /// 
             /// </summary>
-            public QCloud(String bucket, String domain, String accesskeyid, String accesskeySecret)
+            public QCloud(string bucket, string domain, string accesskeyid, string accesskeySecret)
             {
                 this.bucket = bucket;
                 cosdomain = domain;
@@ -1288,7 +1313,7 @@ namespace Wlniao.XServer
             /// <summary>
             /// 是否可用
             /// </summary>
-            public Boolean canUsing
+            public bool canUsing
             {
                 get
                 {
@@ -1315,7 +1340,7 @@ namespace Wlniao.XServer
             {
                 using (var client = new HttpClient())
                 {
-                    var host = cosdomain.IndexOf("://") < 0 ? "https://" + cosdomain : cosdomain;
+                    var host = cosdomain.IndexOf("://", StringComparison.Ordinal) < 0 ? "https://" + cosdomain : cosdomain;
                     var request = new HttpRequestMessage(new HttpMethod(method), host + path);
                     if (postData != null)
                     {
@@ -1333,7 +1358,7 @@ namespace Wlniao.XServer
                     request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
                     request.Content.Headers.ContentLength = postData.Length;
 
-                    var kvList = new List<KeyValuePair<String, String>>();
+                    var kvList = new List<KeyValuePair<string, string>>();
                     if (path.IndexOf('?') > 0)
                     {
                         var param = path.Substring(path.IndexOf('?') + 1);
@@ -1342,20 +1367,20 @@ namespace Wlniao.XServer
                             var kv = kvs.SplitBy("=");
                             if (kv.Length == 1)
                             {
-                                kvList.Add(new KeyValuePair<string, string>(strUtil.UrlEncodeSymbol(kv[0].ToLower()), ""));
+                                kvList.Add(new KeyValuePair<string, string>(StringUtil.UrlEncodeSymbol(kv[0].ToLower()), ""));
                             }
                             else if (kv.Length == 2)
                             {
-                                kvList.Add(new KeyValuePair<string, string>(strUtil.UrlEncodeSymbol(kv[0].ToLower()), strUtil.UrlEncodeSymbol(kv[1])));
+                                kvList.Add(new KeyValuePair<string, string>(StringUtil.UrlEncodeSymbol(kv[0].ToLower()), StringUtil.UrlEncodeSymbol(kv[1])));
                             }
                         }
                     }
 
 
-                    var hdList = new List<KeyValuePair<String, String>>();
+                    var hdList = new List<KeyValuePair<string, string>>();
                     foreach (DictionaryEntry kv in headers)
                     {
-                        hdList.Add(new KeyValuePair<string, string>(strUtil.UrlEncodeSymbol(kv.Key.ToString().ToLower()), strUtil.UrlEncodeSymbol(kv.Value.ToString())));
+                        hdList.Add(new KeyValuePair<string, string>(StringUtil.UrlEncodeSymbol(kv.Key.ToString().ToLower()), StringUtil.UrlEncodeSymbol(kv.Value.ToString())));
                     }
 
 
@@ -1392,7 +1417,7 @@ namespace Wlniao.XServer
                     }
 
 
-                    var keytime = (XCore.NowUnix - 10) + ";" + (XCore.NowUnix + 3590);
+                    var keytime = (DateTools.GetUnix() - 10) + ";" + (DateTools.GetUnix() + 3590);
                     var signKey = Encryptor.HmacSHA1(keytime, cosaccesskeySecret);
                     var contentMd5 = System.Convert.ToBase64String(request.Content.Headers.ContentMD5);
                     var httpString = method.ToLower() + '\n' + path + '\n' + httpParameters + '\n' + httpHeaders + '\n';
@@ -1425,7 +1450,7 @@ namespace Wlniao.XServer
                                     var doc = new System.Xml.XmlDocument();
                                     doc.LoadXml(readTask.Result);
                                     msg = doc.GetElementsByTagName("Message")[0].InnerText;
-                                    log.Debug("XStorage QCloud：" + msg);
+                                    Log.Loger.Debug("XStorage QCloud：" + msg);
                                 }
                             }).Wait();
                         }
@@ -1440,7 +1465,7 @@ namespace Wlniao.XServer
             /// <param name="expire">过期时间（单位：秒）</param>
             /// <param name="max">文件最大大小</param>
             /// <returns></returns>
-            public String formApi(int expire = 5400, int max = 200)
+            public string formApi(int expire = 5400, int max = 200)
             {
                 return formApi(null, expire, max);
             }
@@ -1451,7 +1476,7 @@ namespace Wlniao.XServer
             /// <param name="max">文件最大大小（单位：M）</param>
             /// <param name="dir">上传目录</param>
             /// <returns></returns>
-            public String formApi(string dir, int expire = 5400, int max = 200)
+            public string formApi(string dir, int expire = 5400, int max = 200)
             {
                 if (canUsing)
                 {
@@ -1471,14 +1496,25 @@ namespace Wlniao.XServer
                             dir = dir + "/";
                         }
                     }
-                    var keytime = XCore.NowUnix + ";" + (XCore.NowUnix + expire);
+                    var keytime = DateTools.GetUnix() + ";" + (DateTools.GetUnix() + expire);
                     var json = "{\"expiration\":\"" + DateTime.UtcNow.AddSeconds(expire).ToString("yyyy-MM-ddTHH:mm:ssZ") + "\",\"conditions\":[[\"content-length-range\", 0, " + max + "],[\"starts-with\",\"$key\",\"" + dir + "\"],{\"q-sign-algorithm\":\"sha1\"},{\"q-ak\":\"" + cosaccesskeyid + "\"},{\"q-sign-time\":\"" + keytime + "\"}]}";
                     var policy = Encryptor.Base64Encrypt(json);
                     var stringToSign = Encryptor.Sha1(json).ToLower();
                     var signKey = Encryptor.HmacSHA1(keytime, cosaccesskeySecret);
                     var signature = Encryptor.HmacSHA1(stringToSign, signKey);
-                    var host = cosdomain.IndexOf("://") < 0 ? "//" + cosdomain : cosdomain;
-                    return Json.ToString(new { to = "cos", host = string.IsNullOrEmpty(XStorageUrl) ? host : XStorageUrl, domain = host, keytime = keytime, secretid = cosaccesskeyid, dir, max, policy, signature });
+                    var host = cosdomain.IndexOf("://", StringComparison.Ordinal) < 0 ? "//" + cosdomain : cosdomain;
+                    return new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["to"] = "cos",
+                        ["host"] = string.IsNullOrEmpty(XStorageUrl) ? host : XStorageUrl,
+                        ["domain"] = host,
+                        ["keytime"] = keytime,
+                        ["secretid"] = cosaccesskeyid,
+                        ["dir"] = dir,
+                        ["max"] = max,
+                        ["policy"] = policy,
+                        ["signature"] = signature
+                    }.ToJsonString(XCore.JsonSerializerOptions);
                 }
                 return "";
             }
@@ -1491,7 +1527,7 @@ namespace Wlniao.XServer
             /// <param name="data"></param>
             /// <param name="message"></param>
             /// <returns></returns>
-            public Boolean writeFile(string path, byte[] data, out string message)
+            public bool writeFile(string path, byte[] data, out string message)
             {
                 message = "";
                 if (canUsing)
@@ -1519,7 +1555,7 @@ namespace Wlniao.XServer
             /// <param name="expire">过期时间（单位：秒）</param>
             /// <param name="max">文件最大大小</param>
             /// <returns></returns>
-            public static String FormApi(int expire = 5400, int max = 200)
+            public static string FormApi(int expire = 5400, int max = 200)
             {
                 return instance.formApi(null, expire, max);
             }
@@ -1530,7 +1566,7 @@ namespace Wlniao.XServer
             /// <param name="max">文件最大大小（单位：M）</param>
             /// <param name="dir">上传目录</param>
             /// <returns></returns>
-            public static String FormApi(string dir, int expire = 5400, int max = 200)
+            public static string FormApi(string dir, int expire = 5400, int max = 200)
             {
                 return instance.formApi(dir, expire, max);
             }

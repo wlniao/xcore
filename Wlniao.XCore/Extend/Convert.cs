@@ -1,7 +1,7 @@
 /*==============================================================================
-    ÎÄ¼şÃû³Æ£ºConvert.cs
-    ÊÊÓÃ»·¾³£ºCoreCLR 5.0,.NET Framework 2.0/4.0/5.0
-    ¹¦ÄÜÃèÊö£º³£ÓÃÀàĞÍ×ª»»·½·¨
+    æ–‡ä»¶åç§°ï¼šConvert.cs
+    é€‚ç”¨ç¯å¢ƒï¼šCoreCLR 5.0,.NET Framework 2.0/4.0/5.0
+    åŠŸèƒ½æè¿°ï¼šå¸¸ç”¨ç±»å‹è½¬æ¢æ–¹æ³•
 ================================================================================
  
     Copyright 2014 XieChaoyi
@@ -20,33 +20,36 @@
 
 ===============================================================================*/
 using System;
+using System.Text.Json.Serialization.Metadata;
 using System.Linq;
 using System.Collections.Generic;
 using System.Text;
+using Wlniao.Text;
+
 namespace Wlniao
 {
     /// <summary>
-    /// ³£ÓÃÀàĞÍ×ª»»·½·¨
+    /// å¸¸ç”¨ç±»å‹è½¬æ¢æ–¹æ³•
     /// </summary>
-    public class Convert
+    public static class Convert
     {
         /// <summary>
-        /// ÅĞ¶Ï×Ö·û´®ÊÇ·ñÊÇĞ¡Êı»òÕûÊı
+        /// åˆ¤æ–­å­—ç¬¦ä¸²æ˜¯å¦æ˜¯å°æ•°æˆ–æ•´æ•°
         /// </summary>
         /// <param name="str"></param>
         /// <returns></returns>
-        public static Boolean IsDecimal(String str)
+        public static bool IsDecimal(string str)
         {
-            if (strUtil.IsNullOrEmpty(str))
+            if (StringUtil.IsNullOrEmpty(str))
                 return false;
             if (str.StartsWith("-"))
                 return isDecimal_private(str.TrimStart('-'));
             else
                 return isDecimal_private(str);
         }
-        private static Boolean isDecimal_private(String str)
+        private static bool isDecimal_private(string str)
         {
-            foreach (char ch in str.ToCharArray())
+            foreach (var ch in str.ToCharArray())
             {
                 if (!(char.IsDigit(ch) || (ch == '.')))
                     return false;
@@ -54,18 +57,18 @@ namespace Wlniao
             return true;
         }
         /// <summary>
-        /// ÅĞ¶Ï×Ö·û´®ÊÇ·ñÊÇ¶à¸öÕûÊıµÄÁĞ±í£¬ÕûÊıÖ®¼ä±ØĞëÍ¨¹ıÓ¢ÎÄ¶ººÅ·Ö¸ô
+        /// åˆ¤æ–­å­—ç¬¦ä¸²æ˜¯å¦æ˜¯å¤šä¸ªæ•´æ•°çš„åˆ—è¡¨ï¼Œæ•´æ•°ä¹‹é—´å¿…é¡»é€šè¿‡è‹±æ–‡é€—å·åˆ†éš”
         /// </summary>
         /// <param name="ids"></param>
         /// <returns></returns>
-        public static Boolean IsIdListValid(String ids)
+        public static bool IsIdListValid(string ids)
         {
-            if (strUtil.IsNullOrEmpty(ids))
+            if (StringUtil.IsNullOrEmpty(ids))
             {
                 return false;
             }
-            String[] strArray = ids.Split(new char[] { ',' });
-            foreach (String str in strArray)
+            var strArray = ids.Split(new char[] { ',' });
+            foreach (var str in strArray)
             {
                 if (!IsInt(str))
                 {
@@ -75,20 +78,20 @@ namespace Wlniao
             return true;
         }
         /// <summary>
-        /// ÅĞ¶Ï×Ö·û´®ÊÇ·ñÊÇÕûÊı»ò¸ºÕûÊı
+        /// åˆ¤æ–­å­—ç¬¦ä¸²æ˜¯å¦æ˜¯æ•´æ•°æˆ–è´Ÿæ•´æ•°
         /// </summary>
         /// <param name="str"></param>
         /// <returns></returns>
-        public static Boolean IsInt(String str)
+        public static bool IsInt(string str)
         {
-            if (strUtil.IsNullOrEmpty(str))
+            if (StringUtil.IsNullOrEmpty(str))
                 return false;
             if (str.StartsWith("-"))
                 str = str.Substring(1, str.Length - 1);
             if (str.Length > 10)
                 return false;
-            char[] chArray = str.ToCharArray();
-            foreach (char ch in chArray)
+            var chArray = str.ToCharArray();
+            foreach (var ch in chArray)
             {
                 if (!char.IsDigit(ch))
                     return false;
@@ -96,81 +99,88 @@ namespace Wlniao
             if (chArray.Length == 10)
             {
                 int charInt;
-                Int32.TryParse(chArray[0].ToString(), out charInt);
+                int.TryParse(chArray[0].ToString(), out charInt);
                 if (charInt > 2)
                     return false;
                 int charInt2;
-                Int32.TryParse(chArray[1].ToString(), out charInt2);
+                int.TryParse(chArray[1].ToString(), out charInt2);
                 if ((charInt == 2) && (charInt2 > 0))
                     return false;
             }
             return true;
         }
         /// <summary>
-        /// ÅĞ¶Ï×Ö·û´®ÊÇ·ñÊÇ"true"»ò"false"(²»Çø·Ö´óĞ¡Ğ´)
+        /// åˆ¤æ–­å­—ç¬¦ä¸²æ˜¯å¦æ˜¯"true"æˆ–"false"(ä¸åŒºåˆ†å¤§å°å†™)
         /// </summary>
         /// <param name="str"></param>
-        /// <returns>Ö»ÓĞ×Ö·û´®ÊÇ"true"»ò"false"(²»Çø·Ö´óĞ¡Ğ´)Ê±£¬²Å·µ»Øtrue</returns>
-        public static Boolean IsBool(String str)
+        /// <returns>åªæœ‰å­—ç¬¦ä¸²æ˜¯"true"æˆ–"false"(ä¸åŒºåˆ†å¤§å°å†™)æ—¶ï¼Œæ‰è¿”å›true</returns>
+        public static bool IsBool(string str)
         {
-            if (str == null) return false;
-            if (strUtil.EqualsIgnoreCase(str, "true") || strUtil.EqualsIgnoreCase(str, "false")) return true;
+            if (str == null)
+            {
+                return false;
+            }
+            else if (StringUtil.EqualsIgnoreCase(str, "true") || StringUtil.EqualsIgnoreCase(str, "false"))
+            {
+                return true;
+            }
             return false;
         }
         /// <summary>
-        /// ½«¶ÔÏó×ª»»³ÉÄ¿±êÀàĞÍ
+        /// å°†å¯¹è±¡è½¬æ¢æˆç›®æ ‡ç±»å‹
         /// </summary>
         /// <param name="val"></param>
         /// <param name="destinationType"></param>
         /// <returns></returns>
-        public static Object To(Object val, Type destinationType)
+        public static object To(object val, Type destinationType)
         {
             return System.Convert.ChangeType(val, destinationType);
         }
         /// <summary>
-        /// ½«ÕûÊı×ª»»³É Boolean ÀàĞÍ¡£Ö»ÓĞ²ÎÊıµÈÓÚ1Ê±£¬²Å·µ»Øtrue
+        /// å°†æ•´æ•°è½¬æ¢æˆ Boolean ç±»å‹ã€‚åªæœ‰å‚æ•°ç­‰äº1æ—¶ï¼Œæ‰è¿”å›true
         /// </summary>
         /// <param name="integer"></param>
-        /// <returns>Ö»ÓĞ²ÎÊıµÈÓÚ1Ê±£¬²Å·µ»Øtrue</returns>
-        public static Boolean ToBool(int integer)
+        /// <returns>åªæœ‰å‚æ•°ç­‰äº1æ—¶ï¼Œæ‰è¿”å›true</returns>
+        public static bool ToBool(int integer)
         {
             return (integer == 1);
         }
         /// <summary>
-        /// ½«¶ÔÏó×ª»»³É Boolean ÀàĞÍ¡£Ö»ÓĞ¶ÔÏóµÄ×Ö·û´®ĞÎÊ½µÈÓÚ1»òÕßtrue(²»Çø·Ö´óĞ¡Ğ´)Ê±£¬²Å·µ»Øtrue
+        /// å°†å¯¹è±¡è½¬æ¢æˆ Boolean ç±»å‹ã€‚åªæœ‰å¯¹è±¡çš„å­—ç¬¦ä¸²å½¢å¼ç­‰äº1æˆ–è€…true(ä¸åŒºåˆ†å¤§å°å†™)æ—¶ï¼Œæ‰è¿”å›true
         /// </summary>
         /// <param name="objBool"></param>
-        /// <returns>Ö»ÓĞ¶ÔÏóµÄ×Ö·û´®ĞÎÊ½µÈÓÚ1»òÕßtrue(²»Çø·Ö´óĞ¡Ğ´)Ê±£¬²Å·µ»Øtrue</returns>
-        public static Boolean ToBool(Object objBool)
+        /// <returns>åªæœ‰å¯¹è±¡çš„å­—ç¬¦ä¸²å½¢å¼ç­‰äº1æˆ–è€…true(ä¸åŒºåˆ†å¤§å°å†™)æ—¶ï¼Œæ‰è¿”å›true</returns>
+        public static bool ToBool(object objBool)
         {
             if (objBool == null)
             {
                 return false;
             }
-            String str = objBool.ToString();
+            var str = objBool.ToString();
             return (str.Equals("1") || str.ToUpper().Equals("TRUE"));
         }
         /// <summary>
-        /// ½«×Ö·û´®(²»Çø·Ö´óĞ¡Ğ´)×ª»»³É Boolean ÀàĞÍ¡£Ö»ÓĞ×Ö·û´®µÈÓÚ1»òÕßtrueÊ±£¬²Å·µ»Øtrue
+        /// å°†å­—ç¬¦ä¸²(ä¸åŒºåˆ†å¤§å°å†™)è½¬æ¢æˆ Boolean ç±»å‹ã€‚åªæœ‰å­—ç¬¦ä¸²ç­‰äº1æˆ–è€…trueæ—¶ï¼Œæ‰è¿”å›true
         /// </summary>
         /// <param name="str"></param>
-        /// <returns>Ö»ÓĞ×Ö·û´®µÈÓÚ1»òÕßtrueÊ±£¬²Å·µ»Øtrue</returns>
-        public static Boolean ToBool(String str)
+        /// <returns>åªæœ‰å­—ç¬¦ä¸²ç­‰äº1æˆ–è€…trueæ—¶ï¼Œæ‰è¿”å›true</returns>
+        public static bool ToBool(string str)
         {
             if (str == null)
                 return false;
-            if (str.ToUpper().Equals("TRUE"))
-                return true;
-            if (str.ToUpper().Equals("FALSE"))
-                return false;
-            return (str.Equals("1") || str.ToUpper().Equals("TRUE"));
+            return str.ToUpper() switch
+            {
+                "TRUE" => true,
+                "FALSE" => false,
+                _ => (str.Equals("1") || str.ToUpper().Equals("TRUE"))
+            };
         }
         /// <summary>
-        /// ½«×Ö·û´®×ª»»³É System.Decimal ÀàĞÍ¡£Èç¹ûstr²»ÊÇÕûÊı»òĞ¡Êı£¬·µ»Ø0
+        /// å°†å­—ç¬¦ä¸²è½¬æ¢æˆ System.Decimal ç±»å‹ã€‚å¦‚æœsträ¸æ˜¯æ•´æ•°æˆ–å°æ•°ï¼Œè¿”å›0
         /// </summary>
         /// <param name="str"></param>
-        /// <returns>Èç¹ûstr²»ÊÇÕûÊı»òĞ¡Êı£¬·µ»Ø0</returns>
-        public static decimal ToDecimal(String str)
+        /// <returns>å¦‚æœsträ¸æ˜¯æ•´æ•°æˆ–å°æ•°ï¼Œè¿”å›0</returns>
+        public static decimal ToDecimal(string str)
         {
             if (!IsDecimal(str))
             {
@@ -179,11 +189,11 @@ namespace Wlniao
             return System.Convert.ToDecimal(str);
         }
         /// <summary>
-        /// ½«×Ö·û´®×ª»»³É System.Double ÀàĞÍ¡£Èç¹ûstr²»ÊÇÕûÊı»òĞ¡Êı£¬·µ»Ø0
+        /// å°†å­—ç¬¦ä¸²è½¬æ¢æˆ System.Double ç±»å‹ã€‚å¦‚æœsträ¸æ˜¯æ•´æ•°æˆ–å°æ•°ï¼Œè¿”å›0
         /// </summary>
         /// <param name="str"></param>
-        /// <returns>Èç¹ûstr²»ÊÇÕûÊı»òĞ¡Êı£¬·µ»Ø0</returns>
-        public static Double ToDouble(String str)
+        /// <returns>å¦‚æœsträ¸æ˜¯æ•´æ•°æˆ–å°æ•°ï¼Œè¿”å›0</returns>
+        public static double ToDouble(string str)
         {
             if (!IsDecimal(str))
             {
@@ -192,12 +202,12 @@ namespace Wlniao
             return System.Convert.ToDouble(str);
         }
         /// <summary>
-        /// ½«×Ö·û´®×ª»»³É System.Decimal ÀàĞÍ¡£Èç¹ûstr²»ÊÇÕûÊı»òĞ¡Êı£¬·µ»Ø²ÎÊı defaultValue Ö¸¶¨µÄÖµ
+        /// å°†å­—ç¬¦ä¸²è½¬æ¢æˆ System.Decimal ç±»å‹ã€‚å¦‚æœsträ¸æ˜¯æ•´æ•°æˆ–å°æ•°ï¼Œè¿”å›å‚æ•° defaultValue æŒ‡å®šçš„å€¼
         /// </summary>
         /// <param name="str"></param>
         /// <param name="defaultValue"></param>
         /// <returns></returns>
-        public static decimal ToDecimal(String str, decimal defaultValue)
+        public static decimal ToDecimal(string str, decimal defaultValue)
         {
             if (!IsDecimal(str))
             {
@@ -206,12 +216,12 @@ namespace Wlniao
             return System.Convert.ToDecimal(str);
         }
         /// <summary>
-        /// ½«×Ö·û´®×ª»»³É float ÀàĞÍ¡£Èç¹ûstr²»ÊÇÕûÊı»òĞ¡Êı£¬·µ»Ø²ÎÊı defaultValue Ö¸¶¨µÄÖµ
+        /// å°†å­—ç¬¦ä¸²è½¬æ¢æˆ float ç±»å‹ã€‚å¦‚æœsträ¸æ˜¯æ•´æ•°æˆ–å°æ•°ï¼Œè¿”å›å‚æ•° defaultValue æŒ‡å®šçš„å€¼
         /// </summary>
         /// <param name="str"></param>
         /// <param name="defaultValue"></param>
         /// <returns></returns>
-        public static float ToFloat(String str, float defaultValue = 0)
+        public static float ToFloat(string str, float defaultValue = 0)
         {
             if (!IsDecimal(str))
             {
@@ -220,51 +230,51 @@ namespace Wlniao
             return float.Parse(str);
         }
         /// <summary>
-        /// ½«¶ÔÏó×ª»»³É³¤ÕûÊı£»Èç¹û²»ÊÇ³¤ÕûÊı£¬Ôò·µ»Ø0
+        /// å°†å¯¹è±¡è½¬æ¢æˆé•¿æ•´æ•°ï¼›å¦‚æœä¸æ˜¯é•¿æ•´æ•°ï¼Œåˆ™è¿”å›0
         /// </summary>
         /// <param name="objLong"></param>
-        /// <returns>Èç¹û²»ÊÇ³¤ÕûÊı£¬Ôò·µ»Ø0</returns>
-        public static long ToLong(Object objLong)
+        /// <returns>å¦‚æœä¸æ˜¯é•¿æ•´æ•°ï¼Œåˆ™è¿”å›0</returns>
+        public static long ToLong(object objLong)
         {
             if ((objLong != null) && IsInt(objLong.ToString()))
             {
                 long result;
-                Int64.TryParse(objLong.ToString(), out result);
+                long.TryParse(objLong.ToString(), out result);
                 return result;
             }
             return 0;
         }
         /// <summary>
-        /// ½«¶ÔÏó×ª»»³É³¤ÕûÊı£»Èç¹û²»ÊÇ³¤ÕûÊı£¬Ôò·µ»Ø0
+        /// å°†å¯¹è±¡è½¬æ¢æˆé•¿æ•´æ•°ï¼›å¦‚æœä¸æ˜¯é•¿æ•´æ•°ï¼Œåˆ™è¿”å›0
         /// </summary>
         /// <param name="strLong"></param>
-        /// <returns>Èç¹û²»ÊÇ³¤ÕûÊı£¬Ôò·µ»Ø0</returns>
-        public static long ToLong(String strLong)
+        /// <returns>å¦‚æœä¸æ˜¯é•¿æ•´æ•°ï¼Œåˆ™è¿”å›0</returns>
+        public static long ToLong(string strLong)
         {
             long result = 0;
-            Int64.TryParse(strLong, out result);
+            long.TryParse(strLong, out result);
             return result;
         }
         /// <summary>
-        /// ½«¶ÔÏó×ª»»³ÉÕûÊı£»Èç¹û²»ÊÇÕûÊı£¬Ôò·µ»Ø0
+        /// å°†å¯¹è±¡è½¬æ¢æˆæ•´æ•°ï¼›å¦‚æœä¸æ˜¯æ•´æ•°ï¼Œåˆ™è¿”å›0
         /// </summary>
         /// <param name="objInt"></param>
-        /// <returns>Èç¹û²»ÊÇÕûÊı£¬Ôò·µ»Ø0</returns>
-        public static int ToInt(Object objInt)
+        /// <returns>å¦‚æœä¸æ˜¯æ•´æ•°ï¼Œåˆ™è¿”å›0</returns>
+        public static int ToInt(object objInt)
         {
             if (objInt != null)
             {
                 if (IsInt(objInt.ToString()))
                 {
                     int result;
-                    Int32.TryParse(objInt.ToString(), out result);
+                    int.TryParse(objInt.ToString(), out result);
                     return result;
                 }
             }
             return 0;
         }
         /// <summary>
-        /// ½« float ×ª»»³ÉÕûÊı
+        /// å°† float è½¬æ¢æˆæ•´æ•°
         /// </summary>
         /// <param name="number"></param>
         /// <returns></returns>
@@ -277,7 +287,7 @@ namespace Wlniao
             catch { return 0; }
         }
         /// <summary>
-        /// ½« double ×ª»»³ÉÕûÊı
+        /// å°† double è½¬æ¢æˆæ•´æ•°
         /// </summary>
         /// <param name="number"></param>
         /// <returns></returns>
@@ -290,7 +300,7 @@ namespace Wlniao
             catch { return 0; }
         }
         /// <summary>
-        /// ½« decimal ×ª»»³ÉÕûÊı
+        /// å°† decimal è½¬æ¢æˆæ•´æ•°
         /// </summary>
         /// <param name="number"></param>
         /// <returns></returns>
@@ -303,19 +313,19 @@ namespace Wlniao
             catch { return 0; }
         }
 
-        #region ½øÖÆ×ª»»
+        #region è¿›åˆ¶è½¬æ¢
 
         /// <summary>
-        /// ½«10½øÖÆÕûÊı×ª»»Îªn½øÖÆ
+        /// å°†10è¿›åˆ¶æ•´æ•°è½¬æ¢ä¸ºnè¿›åˆ¶
         /// </summary>
-        /// <param name="inputNum">10½øÖÆÕûÊı</param>
+        /// <param name="inputNum">10è¿›åˆ¶æ•´æ•°</param>
         /// <param name="chars"></param>
         /// <returns></returns>
-        public static String ToHex(Int64 inputNum, String chars)
+        public static string ToHex(long inputNum, string chars)
         {
-            int cbase = chars.Length;
+            var cbase = chars.Length;
             int imod;
-            String result = "";
+            var result = "";
             while (inputNum >= cbase)
             {
                 imod = (int)(inputNum % cbase);
@@ -325,48 +335,48 @@ namespace Wlniao
             return chars[(int)inputNum] + result;
         }
         /// <summary>
-        /// ½«n½øÖÆ×ª»»Îª10½øÖÆÕûÊı
+        /// å°†nè¿›åˆ¶è½¬æ¢ä¸º10è¿›åˆ¶æ•´æ•°
         /// </summary>
-        /// <param name="str">ĞèÒª×ª»»µÄn½øÖÆÊı</param>
+        /// <param name="str">éœ€è¦è½¬æ¢çš„nè¿›åˆ¶æ•°</param>
         /// <param name="chars"></param>
-        /// <returns>10½øÖÆÕûÊı</returns>
-        public static Int64 DeHex(String str, String chars)
+        /// <returns>10è¿›åˆ¶æ•´æ•°</returns>
+        public static long DeHex(string str, string chars)
         {
-            Int32 hex = chars.Length;
-            Int32 len = str.Length;
-            Int64 result = 0;
-            for (int i = 0; i < len; i++)
+            var hex = chars.Length;
+            var len = str.Length;
+            long result = 0;
+            for (var i = 0; i < len; i++)
             {
                 var index = chars.IndexOf(str[i]);
                 if (index < 0)
                 {
                     return 0;
                 }
-                result += chars.IndexOf(str[i]) * (Int64)Math.Pow(hex, (len - i - 1));
+                result += chars.IndexOf(str[i]) * (long)Math.Pow(hex, (len - i - 1));
             }
             return result;
         }
 
         /// <summary>
-        /// Ê®½øÖÆÊı×ª»»³É¶ş¡¢°Ë¡¢Ê®Áù½øÖÆÊı
+        /// åè¿›åˆ¶æ•°è½¬æ¢æˆäºŒã€å…«ã€åå…­è¿›åˆ¶æ•°
         /// </summary>
-        /// <param name="int_value">Ê®½øÖÆÊı</param>
-        /// <param name="mod">½øÖÆ</param>
+        /// <param name="int_value">åè¿›åˆ¶æ•°</param>
+        /// <param name="mod">è¿›åˆ¶</param>
         /// <returns></returns>
-        public static string IntToHex(Int32 int_value, Int32 mod)
+        public static string IntToHex(int int_value, int mod)
         {
             return Int64ToHex(int_value, mod);
         }
         /// <summary>
-        /// Ê®½øÖÆÊı×ª»»³É¶ş¡¢°Ë¡¢Ê®Áù½øÖÆÊı
+        /// åè¿›åˆ¶æ•°è½¬æ¢æˆäºŒã€å…«ã€åå…­è¿›åˆ¶æ•°
         /// </summary>
-        /// <param name="int_value">Ê®½øÖÆÊı</param>
-        /// <param name="mod">½øÖÆ</param>
+        /// <param name="int_value">åè¿›åˆ¶æ•°</param>
+        /// <param name="mod">è¿›åˆ¶</param>
         /// <returns></returns>
-        public static string Int64ToHex(Int64 int_value, Int32 mod)
+        public static string Int64ToHex(long int_value, int mod)
         {
-            string hex_value = string.Empty;
-            Int64 add_value, mod_value, temp;
+            var hex_value = string.Empty;
+            long add_value, mod_value, temp;
             char char_mod_value;
             temp = int_value;
             while (temp > 0)
@@ -393,80 +403,74 @@ namespace Wlniao
         /// <returns></returns>
         public static int HexToInt(char h)
         {
-            if ((h >= '0') && (h <= '9'))
+            return h switch
             {
-                return (h - '0');
-            }
-            if ((h >= 'a') && (h <= 'f'))
-            {
-                return ((h - 'a') + 10);
-            }
-            if ((h >= 'A') && (h <= 'F'))
-            {
-                return ((h - 'A') + 10);
-            }
-            return -1;
+                >= '0' and <= '9' => (h - '0'),
+                >= 'a' and <= 'f' => ((h - 'a') + 10),
+                >= 'A' and <= 'F' => ((h - 'A') + 10),
+                _ => -1
+            };
         }
 
-        #region ¶şÊ®Áù½øÖÆ×ª»»
+        #region äºŒåå…­è¿›åˆ¶è½¬æ¢
         /// <summary>
-        /// 10½øÖÆ×ª»»³É26½øÖÆ£¨26´óĞ´×ÖÄ¸£©
+        /// 10è¿›åˆ¶è½¬æ¢æˆ26è¿›åˆ¶ï¼ˆ26å¤§å†™å­—æ¯ï¼‰
         /// </summary>
         /// <param name="val"></param>
         /// <returns></returns>
-        public static string IntToHex26(Int64 val)
+        public static string IntToHex26(long val)
         {
             return ToHex(val, "abcdefghijklmnokprstuvwxyz");
         }
         /// <summary>
-        /// 26½øÖÆ×ª»»³É10½øÖÆ
+        /// 26è¿›åˆ¶è½¬æ¢æˆ10è¿›åˆ¶
         /// </summary>
         /// <param name="str"></param>
         /// <returns></returns>
-        public static Int32 Hex26ToInt(string str)
+        public static int Hex26ToInt(string str)
         {
             if (str.ToUpper() == str)
             {
                 str = str.ToLower();
             }
-            return (Int32)DeHex(str, "abcdefghijklmnokprstuvwxyz");
+            return (int)DeHex(str, "abcdefghijklmnokprstuvwxyz");
         }
         /// <summary>
-        /// 26½øÖÆ×ª»»³É10½øÖÆ
+        /// 26è¿›åˆ¶è½¬æ¢æˆ10è¿›åˆ¶
         /// </summary>
         /// <param name="str"></param>
         /// <returns></returns>
-        public static Int64 Hex26ToInt64(string str)
+        public static long Hex26ToInt64(string str)
         {
             return DeHex(str, "abcdefghijklmnokprstuvwxyz");
         }
         #endregion
 
-        #region ÎåÊ®¶ş½øÖÆ×ª»»
+        #region äº”åäºŒè¿›åˆ¶è½¬æ¢
         /// <summary>
-        /// 10½øÖÆ×ª»»³É52½øÖÆ£¨52¸öÓ¢ÎÄ×ÖÄ¸£©
+        /// 10è¿›åˆ¶è½¬æ¢æˆ52è¿›åˆ¶ï¼ˆ52ä¸ªè‹±æ–‡å­—æ¯ï¼‰
         /// </summary>
         /// <param name="val"></param>
         /// <returns></returns>
-        public static string IntToHex52(Int64 val)
+        public static string IntToHex52(long val)
         {
             return ToHex(val, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ");
         }
         /// <summary>
-        /// 52½øÖÆ×ª»»³É10½øÖÆ
+        /// 52è¿›åˆ¶è½¬æ¢æˆ10è¿›åˆ¶
         /// </summary>
         /// <param name="str"></param>
         /// <returns></returns>
-        public static Int32 Hex52ToInt(string str)
+        public static int Hex52ToInt(string str)
         {
-            return (Int32)DeHex(str, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ");
+            return (int)DeHex(str, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ");
         }
         /// <summary>
-        /// 52½øÖÆ×ª»»³É10½øÖÆ
+        /// 52è¿›åˆ¶è½¬æ¢æˆ10è¿›åˆ¶
         /// </summary>
         /// <param name="str"></param>
         /// <returns></returns>
-        public static Int64 Hex52ToInt64(string str)
+        public static long Hex52ToInt64(string str)
         {
             return DeHex(str, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ");
         }
@@ -475,28 +479,29 @@ namespace Wlniao
         #endregion
 
         /// <summary>
-        /// IPv4µØÖ·×ª»»ÎªIPv6¸ñÊ½
+        /// IPv4åœ°å€è½¬æ¢ä¸ºIPv6æ ¼å¼
         /// </summary>
         /// <param name="ip"></param>
         /// <returns></returns>
-        public static String IPv4ToIPv6(String ip)
+        public static string IPv4ToIPv6(string ip)
         {
-            if (strUtil.IsIPv4(ip))
+            if (!StringUtil.IsIPv4(ip))
             {
-                var ips = ip.SplitBy(".");
-                var low = int.Parse(ips[2]) * 256 + int.Parse(ips[3]);
-                var high = int.Parse(ips[0]) * 256 + int.Parse(ips[1]);
-                ip = "::ffff:" + high.ToString("x") + ":" + low.ToString("x");
+                return ip;
             }
+            var ips = ip.SplitBy(".");
+            var low = int.Parse(ips[2]) * 256 + int.Parse(ips[3]);
+            var high = int.Parse(ips[0]) * 256 + int.Parse(ips[1]);
+            ip = "::ffff:" + high.ToString("x") + ":" + low.ToString("x");
             return ip;
         }
 
         /// <summary>
-        /// ½«¶ÔÏó×ª»»³É·ÇNullĞÎÊ½£¬Èç¹û´«ÈëµÄ²ÎÊıÊÇ null£¬Ôò·µ»Ø¿Õ×Ö·û´®(¼´""£¬Ò²¼´string.Empty)
+        /// å°†å¯¹è±¡è½¬æ¢æˆéNullå½¢å¼ï¼Œå¦‚æœä¼ å…¥çš„å‚æ•°æ˜¯ nullï¼Œåˆ™è¿”å›ç©ºå­—ç¬¦ä¸²(å³""ï¼Œä¹Ÿå³string.Empty)
         /// </summary>
         /// <param name="str"></param>
-        /// <returns>Èç¹ûÎªnull£¬Ôò·µ»Ø¿Õ×Ö·û´®(¼´""£¬Ò²¼´string.Empty)</returns>
-        public static String ToNotNull(Object str)
+        /// <returns>å¦‚æœä¸ºnullï¼Œåˆ™è¿”å›ç©ºå­—ç¬¦ä¸²(å³""ï¼Œä¹Ÿå³string.Empty)</returns>
+        public static string ToNotNull(object str)
         {
             if (str == null)
             {
@@ -505,21 +510,21 @@ namespace Wlniao
             return str.ToString();
         }
         /// <summary>
-        /// ½«¶ÔÏó×ª»»³É DateTime ĞÎÊ½£¬Èç¹û²»·ûºÏ¸ñÊ½£¬Ôò·µ»Øµ±Ç°Ê±¼ä
+        /// å°†å¯¹è±¡è½¬æ¢æˆ DateTime å½¢å¼ï¼Œå¦‚æœä¸ç¬¦åˆæ ¼å¼ï¼Œåˆ™è¿”å›å½“å‰æ—¶é—´
         /// </summary>
         /// <param name="objTime"></param>
-        /// <returns>Èç¹û²»·ûºÏ¸ñÊ½£¬Ôò·µ»Øµ±Ç°Ê±¼ä</returns>
-        public static DateTime ToTime(Object objTime)
+        /// <returns>å¦‚æœä¸ç¬¦åˆæ ¼å¼ï¼Œåˆ™è¿”å›å½“å‰æ—¶é—´</returns>
+        public static DateTime ToTime(object objTime)
         {
             return ToTime(objTime, DateTime.Now);
         }
         /// <summary>
-        /// ½«¶ÔÏó×ª»»³É DateTime ĞÎÊ½£¬Èç¹û²»·ûºÏ¸ñÊ½£¬Ôò·µ»ØµÚ¶ş¸ö²ÎÊıÖ¸¶¨µÄÊ±¼ä
+        /// å°†å¯¹è±¡è½¬æ¢æˆ DateTime å½¢å¼ï¼Œå¦‚æœä¸ç¬¦åˆæ ¼å¼ï¼Œåˆ™è¿”å›ç¬¬äºŒä¸ªå‚æ•°æŒ‡å®šçš„æ—¶é—´
         /// </summary>
         /// <param name="objTime"></param>
         /// <param name="targetTime"></param>
         /// <returns></returns>
-        public static DateTime ToTime(Object objTime, DateTime targetTime)
+        public static DateTime ToTime(object objTime, DateTime targetTime)
         {
             if (objTime == null)
             {
@@ -527,14 +532,7 @@ namespace Wlniao
             }
             try
             {
-                if (objTime.GetType() == typeof(String))
-                {
-                    return DateTools.Convert(objTime.ToString());
-                }
-                else
-                {
-                    return System.Convert.ToDateTime(objTime);
-                }
+                return objTime is string ? DateTools.Convert(objTime.ToString()) : System.Convert.ToDateTime(objTime);
             }
             catch
             {
@@ -542,21 +540,21 @@ namespace Wlniao
             }
         }
         /// <summary>
-        /// ÅĞ¶ÏÁ½¸öÊ±¼äµÄÈÕÆÚÊÇ·ñÏàÍ¬(ÒªÇóÍ¬ÄêÍ¬ÔÂÍ¬ÈÕ)
+        /// åˆ¤æ–­ä¸¤ä¸ªæ—¶é—´çš„æ—¥æœŸæ˜¯å¦ç›¸åŒ(è¦æ±‚åŒå¹´åŒæœˆåŒæ—¥)
         /// </summary>
         /// <param name="day1"></param>
         /// <param name="day2"></param>
         /// <returns></returns>
-        public static Boolean IsDayEqual(DateTime day1, DateTime day2)
+        public static bool IsDayEqual(DateTime day1, DateTime day2)
         {
             return (day1.Year == day2.Year && day1.Month == day2.Month && day1.Day == day2.Day);
         }
         /// <summary>
-        /// »ñÈ¡ÈÕÆÚµÄÈÕ³£±í´ïĞÎÊ½£¬ÒªÇó×î½üÈıÌìÒÀ´ÎÓÃ {½ñÌì£¬×òÌì£¬Ç°Ìì} ±íÊ¾
+        /// è·å–æ—¥æœŸçš„æ—¥å¸¸è¡¨è¾¾å½¢å¼ï¼Œè¦æ±‚æœ€è¿‘ä¸‰å¤©ä¾æ¬¡ç”¨ {ä»Šå¤©ï¼Œæ˜¨å¤©ï¼Œå‰å¤©} è¡¨ç¤º
         /// </summary>
         /// <param name="day"></param>
-        /// <returns>ÒªÇó×î½üÈıÌìÒÀ´ÎÓÃ {½ñÌì¡¢×òÌì¡¢Ç°Ìì} ±íÊ¾</returns>
-        public static String ToDayString(DateTime day)
+        /// <returns>è¦æ±‚æœ€è¿‘ä¸‰å¤©ä¾æ¬¡ç”¨ {ä»Šå¤©ã€æ˜¨å¤©ã€å‰å¤©} è¡¨ç¤º</returns>
+        public static string ToDayString(DateTime day)
         {
             var today = DateTools.GetNow();
             if (day.Kind == DateTimeKind.Utc)
@@ -583,11 +581,11 @@ namespace Wlniao
             return day.ToString("yyyy-MM-dd");
         }
         /// <summary>
-        /// »ñÈ¡Ê±¼äµÄÈÕ³£±í´ïĞÎÊ½£¬¸ñÊ½Îª {**Ğ¡Ê±Ç°£¬**·ÖÖÓÇ°£¬**ÃëÇ°}£¬ÒÔ¼° {×òÌì£¬Ç°Ìì}
+        /// è·å–æ—¶é—´çš„æ—¥å¸¸è¡¨è¾¾å½¢å¼ï¼Œæ ¼å¼ä¸º {**å°æ—¶å‰ï¼Œ**åˆ†é’Ÿå‰ï¼Œ**ç§’å‰}ï¼Œä»¥åŠ {æ˜¨å¤©ï¼Œå‰å¤©}
         /// </summary>
         /// <param name="t"></param>
-        /// <returns>¸ñÊ½Îª {**Ğ¡Ê±Ç°£¬**·ÖÖÓÇ°£¬**ÃëÇ°}£¬ÒÔ¼° {×òÌì£¬Ç°Ìì}</returns>
-        public static String ToTimeString(DateTime t)
+        /// <returns>æ ¼å¼ä¸º {**å°æ—¶å‰ï¼Œ**åˆ†é’Ÿå‰ï¼Œ**ç§’å‰}ï¼Œä»¥åŠ {æ˜¨å¤©ï¼Œå‰å¤©}</returns>
+        public static string ToTimeString(DateTime t)
         {
             var now = DateTools.GetNow();
             if (t.Kind == DateTimeKind.Utc)
@@ -600,7 +598,7 @@ namespace Wlniao
                 t = new DateTime(t.Year, t.Month, t.Day, t.Hour, t.Minute, t.Second, t.Millisecond, DateTimeKind.Unspecified).AddHours(DateTools.TimeZone);
             }
             var span = now.Subtract(t);
-            if (cvt.IsDayEqual(t, now))
+            if (Convert.IsDayEqual(t, now))
             {
                 if (span.Hours > 0)
                 {
@@ -625,11 +623,11 @@ namespace Wlniao
                     }
                 }
             }
-            if (cvt.IsDayEqual(t, now.AddDays(-1)))
+            if (Convert.IsDayEqual(t, now.AddDays(-1)))
             {
                 return Runtime.Lang.Get("yesterday");
             }
-            else if (cvt.IsDayEqual(t, now.AddDays(-2)))
+            else if (Convert.IsDayEqual(t, now.AddDays(-2)))
             {
                 return Runtime.Lang.Get("thedaybeforeyesterday");
             }
@@ -639,47 +637,47 @@ namespace Wlniao
             }
         }
         /// <summary>
-        /// »ñÈ¡Ê±¼äµÄÓ¢ÎÄ±í´ïĞÎÊ½£¬¸ñÊ½Èç {Monday, November 12, 2012}
+        /// è·å–æ—¶é—´çš„è‹±æ–‡è¡¨è¾¾å½¢å¼ï¼Œæ ¼å¼å¦‚ {Monday, November 12, 2012}
         /// </summary>
         /// <param name="t"></param>
-        /// <returns>¸ñÊ½Èç {Monday, November 12, 2012}</returns>
-        public static String ToDateEnString(DateTime t)
+        /// <returns>æ ¼å¼å¦‚ {Monday, November 12, 2012}</returns>
+        public static string ToDateEnString(DateTime t)
         {
             return t.ToString("D", new System.Globalization.CultureInfo("en").DateTimeFormat);
         }
         /// <summary>
-        /// »ñÈ¡Ê±¼äµÄÓ¢ÎÄ±í´ïĞÎÊ½£¬¸ñÊ½Èç {Apr 07,2012}
+        /// è·å–æ—¶é—´çš„è‹±æ–‡è¡¨è¾¾å½¢å¼ï¼Œæ ¼å¼å¦‚ {Apr 07,2012}
         /// </summary>
         /// <param name="t"></param>
-        /// <returns>¸ñÊ½Èç {Apr 07,2012}</returns>
-        public static String ToDateEnShortString(DateTime t)
+        /// <returns>æ ¼å¼å¦‚ {Apr 07,2012}</returns>
+        public static string ToDateEnShortString(DateTime t)
         {
-            string d = t.ToString("r", new System.Globalization.CultureInfo("en").DateTimeFormat);
+            var d = t.ToString("r", new System.Globalization.CultureInfo("en").DateTimeFormat);
             d = d.Remove(d.IndexOf(':') - 2);
             return d;
         }
         /// <summary>
-        /// »ñÈ¡Ê±¼äµÄÓ¢ÎÄ±í´ïĞÎÊ½£¬¸ñÊ½Èç {Mon, 12 Nov 2012 00:00:00 GMT}
+        /// è·å–æ—¶é—´çš„è‹±æ–‡è¡¨è¾¾å½¢å¼ï¼Œæ ¼å¼å¦‚ {Mon, 12 Nov 2012 00:00:00 GMT}
         /// </summary>
         /// <param name="t"></param>
-        /// <returns>¸ñÊ½Èç {Mon, 12 Nov 2012 00:00:00 GMT}</returns>
-        public static String ToDateEnLongString(DateTime t)
+        /// <returns>æ ¼å¼å¦‚ {Mon, 12 Nov 2012 00:00:00 GMT}</returns>
+        public static string ToDateEnLongString(DateTime t)
         {
             return t.ToString("r", new System.Globalization.CultureInfo("en").DateTimeFormat);
         }
         /// <summary>
-        /// ½«ÕûÊı×ª»»³É×Ö·û´®ĞÎÊ½£¬¶à¸öÕûÊıÖ®¼äÓÃÓ¢ÎÄ¶ººÅ·Ö¸ô
+        /// å°†æ•´æ•°è½¬æ¢æˆå­—ç¬¦ä¸²å½¢å¼ï¼Œå¤šä¸ªæ•´æ•°ä¹‹é—´ç”¨è‹±æ–‡é€—å·åˆ†éš”
         /// </summary>
         /// <param name="ids"></param>
         /// <returns></returns>
-        public static String ToString(int[] ids)
+        public static string ToString(int[] ids)
         {
             if (ids == null || ids.Length == 0)
             {
                 return "";
             }
             var builder = new StringBuilder();
-            for (int i = 0; i < ids.Length; i++)
+            for (var i = 0; i < ids.Length; i++)
             {
                 builder.Append(ids[i]);
                 if (i < ids.Length - 1) builder.Append(',');
@@ -687,26 +685,26 @@ namespace Wlniao
             return builder.ToString();
         }
         /// <summary>
-        /// ½«ÎÄ±¾×ª»»ÎªÊı¾İ×Öµä
+        /// å°†æ–‡æœ¬è½¬æ¢ä¸ºæ•°æ®å­—å…¸
         /// </summary>
         /// <param name="doc"></param>
         /// <returns></returns>
-        public static Dictionary<String, String> ToDictionary(string doc)
+        public static Dictionary<string, string> ToDictionary(string doc)
         {
-            var result = new Dictionary<String, String>(StringComparer.OrdinalIgnoreCase);
+            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if (!string.IsNullOrEmpty(doc))
             {
-                String[] arrLine = doc.Split(new char[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries);
-                foreach (String oneLine in arrLine)
+                var arrLine = doc.Split(new char[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (var oneLine in arrLine)
                 {
-                    //ÎŞÖµµÄĞĞÌø¹ı
+                    //æ— å€¼çš„è¡Œè·³è¿‡
                     var tempLine = oneLine.TrimStart().TrimStart('-').TrimStart();
-                    //×¢ÊÍĞĞÌø¹ı
+                    //æ³¨é‡Šè¡Œè·³è¿‡
                     if (tempLine.StartsWith("//") || tempLine.StartsWith("#"))
                     {
                         continue;
                     }
-                    String[] arrPair = tempLine.Split(new char[] { '=' }, 2);
+                    var arrPair = tempLine.Split(new char[] { '=' }, 2);
                     if (arrPair.Length == 2)
                     {
                         var arrTrim = new char[] { '"', '\'' };
@@ -734,30 +732,33 @@ namespace Wlniao
             return result;
         }
         /// <summary>
-        /// ½«×Ö·û´®ĞÎÊ½µÄ id ÁĞ±í×ª»»³ÉÕûĞÍÊı×é
+        /// å°†å­—ç¬¦ä¸²å½¢å¼çš„ id åˆ—è¡¨è½¬æ¢æˆæ•´å‹æ•°ç»„
         /// </summary>
         /// <param name="myids"></param>
         /// <returns></returns>
-        public static int[] ToIntArray(String myids)
+        public static int[] ToIntArray(string myids)
         {
-            if (strUtil.IsNullOrEmpty(myids)) return new int[] { };
-            String[] arrIds = myids.Split(',');
-            int[] Ids = new int[arrIds.Length];
-            for (int i = 0; i < arrIds.Length; i++)
+            if (StringUtil.IsNullOrEmpty(myids))
             {
-                int oneID = ToInt(arrIds[i].Trim());
+                return new int[] { };
+            }
+            var arrIds = myids.Split(',');
+            var Ids = new int[arrIds.Length];
+            for (var i = 0; i < arrIds.Length; i++)
+            {
+                var oneID = ToInt(arrIds[i].Trim());
                 Ids[i] = oneID;
             }
             return Ids;
         }
         /// <summary>
-        /// ½«×Ö·û´®×ª»»³ÉÒÔ¾®ºÅ¿ªÍ·µÄ±í´ïĞÎÊ½£»Èç¹û²»ÊÇÓĞĞ§µÄÑÕÉ«Öµ£¬Ôò·µ»Ønull
+        /// å°†å­—ç¬¦ä¸²è½¬æ¢æˆä»¥äº•å·å¼€å¤´çš„è¡¨è¾¾å½¢å¼ï¼›å¦‚æœä¸æ˜¯æœ‰æ•ˆçš„é¢œè‰²å€¼ï¼Œåˆ™è¿”å›null
         /// </summary>
         /// <param name="val"></param>
-        /// <returns>½«×Ö·û´®×ª»»³ÉÒÔ¾®ºÅ¿ªÍ·µÄ±í´ïĞÎÊ½£»Èç¹û²»ÊÇÓĞĞ§µÄÑÕÉ«Öµ£¬Ôò·µ»Ønull</returns>
-        public static String ToColorValue(String val)
+        /// <returns>å°†å­—ç¬¦ä¸²è½¬æ¢æˆä»¥äº•å·å¼€å¤´çš„è¡¨è¾¾å½¢å¼ï¼›å¦‚æœä¸æ˜¯æœ‰æ•ˆçš„é¢œè‰²å€¼ï¼Œåˆ™è¿”å›null</returns>
+        public static string ToColorValue(string val)
         {
-            if (strUtil.IsColorValue(val) == false)
+            if (!StringUtil.IsColorValue(val))
             {
                 return null;
             }
@@ -769,21 +770,21 @@ namespace Wlniao
         }
 
         /// <summary>
-        /// ½« Stream ×ª³É byte[]
+        /// å°† Stream è½¬æˆ byte[]
         /// </summary>
         /// <param name="stream"></param>
         /// <returns></returns>
         public static byte[] ToBytes(System.IO.Stream stream)
         {
-            byte[] bytes = new byte[stream.Length];
+            var bytes = new byte[stream.Length];
             stream.Read(bytes, 0, bytes.Length);
-            // ÉèÖÃµ±Ç°Á÷µÄÎ»ÖÃÎªÁ÷µÄ¿ªÊ¼ 
+            // è®¾ç½®å½“å‰æµçš„ä½ç½®ä¸ºæµçš„å¼€å§‹ 
             stream.Seek(0, System.IO.SeekOrigin.Begin);
             return bytes;
         }
 
         /// <summary>
-        /// ½« byte[] ×ª³É Stream
+        /// å°† byte[] è½¬æˆ Stream
         /// </summary>
         /// <param name="bytes"></param>
         /// <returns></returns>
@@ -795,62 +796,62 @@ namespace Wlniao
 
 
         /// <summary>
-        /// ½«´ËÊµÀıÖĞµÄÖ¸¶¨ <see cref="sbyte"/> ×Ö·ûÊı×é×ª»»µ½ <see cref="byte"/> ×Ö·ûÊı×é¡£
+        /// å°†æ­¤å®ä¾‹ä¸­çš„æŒ‡å®š <see cref="sbyte"/> å­—ç¬¦æ•°ç»„è½¬æ¢åˆ° <see cref="byte"/> å­—ç¬¦æ•°ç»„ã€‚
         /// </summary>
-        /// <param name="sbyteArray">Òª×ª»»µÄ <see cref="sbyte"/> ×Ö·ûÊı×é</param>
-        /// <returns>·µ»Ø×ª»»ºóµÄ <see cref="byte"/> ×Ö·ûÊı×é</returns>
+        /// <param name="sbyteArray">è¦è½¬æ¢çš„ <see cref="sbyte"/> å­—ç¬¦æ•°ç»„</param>
+        /// <returns>è¿”å›è½¬æ¢åçš„ <see cref="byte"/> å­—ç¬¦æ•°ç»„</returns>
         public static byte[] ToByteArray(sbyte[] sbyteArray)
         {
-            byte[] byteArray = new byte[sbyteArray.Length];
-            for (int index = 0; index < sbyteArray.Length; index++)
+            var byteArray = new byte[sbyteArray.Length];
+            for (var index = 0; index < sbyteArray.Length; index++)
                 byteArray[index] = (byte)sbyteArray[index];
             return byteArray;
         }
 
 
         /// <summary>
-        /// ½«´ËÊµÀıÖĞµÄÖ¸¶¨×Ö·û´®×ª»»µ½ <see cref="byte"/> ×Ö·ûÊı×é¡£
+        /// å°†æ­¤å®ä¾‹ä¸­çš„æŒ‡å®šå­—ç¬¦ä¸²è½¬æ¢åˆ° <see cref="byte"/> å­—ç¬¦æ•°ç»„ã€‚
         /// </summary>
-        /// <param name="sourceString">Òª×ª»»µÄ×Ö·û´®</param>
-        /// <returns>·µ»Ø×ª»»ºóµÄ <see cref="byte"/> ×Ö·ûÊı×é</returns>
+        /// <param name="sourceString">è¦è½¬æ¢çš„å­—ç¬¦ä¸²</param>
+        /// <returns>è¿”å›è½¬æ¢åçš„ <see cref="byte"/> å­—ç¬¦æ•°ç»„</returns>
         public static byte[] ToByteArray(string sourceString)
         {
-            byte[] byteArray = new byte[sourceString.Length];
-            for (int index = 0; index < sourceString.Length; index++)
+            var byteArray = new byte[sourceString.Length];
+            for (var index = 0; index < sourceString.Length; index++)
                 byteArray[index] = (byte)sourceString[index];
             return byteArray;
         }
 
 
         /// <summary>
-        /// ½«´ËÊµÀıÖĞµÄÖ¸¶¨ <see cref="object"/> Êı×é×ª»»µ½ <see cref="byte"/> ×Ö·ûÊı×é¡£
+        /// å°†æ­¤å®ä¾‹ä¸­çš„æŒ‡å®š <see cref="object"/> æ•°ç»„è½¬æ¢åˆ° <see cref="byte"/> å­—ç¬¦æ•°ç»„ã€‚
         /// </summary>
-        /// <param name="tempObjectArray">Òª×ª»»µÄ <see cref="object"/> ×Ö·ûÊı×é</param>
-        /// <returns>·µ»Ø×ª»»ºóµÄ <see cref="byte"/> ×Ö·ûÊı×é</returns>
+        /// <param name="tempObjectArray">è¦è½¬æ¢çš„ <see cref="object"/> å­—ç¬¦æ•°ç»„</param>
+        /// <returns>è¿”å›è½¬æ¢åçš„ <see cref="byte"/> å­—ç¬¦æ•°ç»„</returns>
         public static byte[] ToByteArray(object[] tempObjectArray)
         {
-            byte[] byteArray = new byte[tempObjectArray.Length];
-            for (int index = 0; index < tempObjectArray.Length; index++)
+            var byteArray = new byte[tempObjectArray.Length];
+            for (var index = 0; index < tempObjectArray.Length; index++)
                 byteArray[index] = (byte)tempObjectArray[index];
             return byteArray;
         }
 
         /// <summary>
-        /// ½«´ËÊµÀıÖĞµÄÖ¸¶¨ <see cref="byte"/> ×Ö·ûÊı×é×ª»»µ½ <see cref="sbyte"/> ×Ö·ûÊı×é¡£
+        /// å°†æ­¤å®ä¾‹ä¸­çš„æŒ‡å®š <see cref="byte"/> å­—ç¬¦æ•°ç»„è½¬æ¢åˆ° <see cref="sbyte"/> å­—ç¬¦æ•°ç»„ã€‚
         /// </summary>
-        /// <param name="byteArray">Òª×ª»»µÄ <see cref="byte"/> ×Ö·ûÊı×é</param>
-        /// <returns>·µ»Ø×ª»»ºóµÄ <see cref="sbyte"/> ×Ö·ûÊı×é</returns>
+        /// <param name="byteArray">è¦è½¬æ¢çš„ <see cref="byte"/> å­—ç¬¦æ•°ç»„</param>
+        /// <returns>è¿”å›è½¬æ¢åçš„ <see cref="sbyte"/> å­—ç¬¦æ•°ç»„</returns>
         public static sbyte[] ToSByteArray(byte[] byteArray)
         {
-            sbyte[] sbyteArray = new sbyte[byteArray.Length];
-            for (int index = 0; index < byteArray.Length; index++)
+            var sbyteArray = new sbyte[byteArray.Length];
+            for (var index = 0; index < byteArray.Length; index++)
                 sbyteArray[index] = (sbyte)byteArray[index];
             return sbyteArray;
         }
 
 
         /// <summary>
-        /// ×Ö·û´®×ª16½øÖÆ×Ö½ÚÊı×é
+        /// å­—ç¬¦ä¸²è½¬16è¿›åˆ¶å­—èŠ‚æ•°ç»„
         /// </summary>
         /// <param name="hexString"></param>
         /// <returns></returns>
@@ -868,8 +869,8 @@ namespace Wlniao
             {
                 hexString += " ";
             }
-            byte[] returnBytes = new byte[hexString.Length / 2];
-            for (int i = 0; i < returnBytes.Length; i++)
+            var returnBytes = new byte[hexString.Length / 2];
+            for (var i = 0; i < returnBytes.Length; i++)
             {
                 returnBytes[i] = System.Convert.ToByte(hexString.Substring(i * 2, 2), 16);
             }
@@ -877,16 +878,17 @@ namespace Wlniao
         }
 
         /// <summary>
-        /// byte[]Êı×é×ª16½øÖÆ×Ö·û´®
+        /// byte[]æ•°ç»„è½¬16è¿›åˆ¶å­—ç¬¦ä¸²
         /// </summary>
-        /// <param name="input">byte[]Êı×é</param>
-        /// <returns>16½øÖÆ×Ö·û´®</returns>
+        /// <param name="input">byte[]æ•°ç»„</param>
+        /// <returns>16è¿›åˆ¶å­—ç¬¦ä¸²</returns>
         public static string BytesToHexString(byte[] input)
         {
             var hexString = new StringBuilder();
-            for (int i = 0; i < input.Length; i++)
+            for (var i = 0; i < input.Length; i++)
             {
-                hexString.Append(String.Format("{0:x2}", input[i]));
+                // æ ¼å¼åŒ–ä¸ºä¸¤ä½åå…­è¿›åˆ¶ï¼Œä¸è¶³è¡¥0ï¼ˆå¦‚0x1â†’"01"ï¼Œ0xABâ†’"AB"ï¼‰
+                hexString.Append($"{input[i]:x2}");
             }
             return hexString.ToString();
         }
@@ -897,20 +899,21 @@ namespace Wlniao
         /// <param name="money"></param>
         /// <param name="format"></param>
         /// <returns></returns>
-        public static String ToMoney(float money, string format = "")
+        public static string ToMoney(float money, string format = "")
         {
             if (string.IsNullOrEmpty(format) || !format.StartsWith("F"))
             {
-                string _str = money.ToString("F2");
-                if (_str.EndsWith("0"))
+                var str = money.ToString("F2");
+                if (!str.EndsWith("0"))
                 {
-                    _str = money.ToString("F1");
-                    if (_str.EndsWith(".0"))
-                    {
-                        _str = money.ToString("F0");
-                    }
+                    return str;
                 }
-                return _str;
+                str = money.ToString("F1");
+                if (str.EndsWith(".0"))
+                {
+                    str = money.ToString("F0");
+                }
+                return str;
             }
             else
             {
@@ -923,7 +926,7 @@ namespace Wlniao
         /// <param name="money"></param>
         /// <param name="format"></param>
         /// <returns></returns>
-        public static String ToMoney(double money, string format = "")
+        public static string ToMoney(double money, string format = "")
         {
             return ToMoney((float)money, format);
         }
@@ -933,35 +936,32 @@ namespace Wlniao
         /// <param name="money"></param>
         /// <param name="format"></param>
         /// <returns></returns>
-        public static String ToMoney(decimal money, string format = "")
+        public static string ToMoney(decimal money, string format = "")
         {
             return ToMoney((float)money, format);
         }
         /// <summary>
-        /// ½«Ô¶³ÌSvgÍ¼Æ¬×ª»»³ÉSvg¸ñÊ½µÄ×Ö·û´®£¨¿É×ª»»Url²ÎÊı£©
+        /// å°†è¿œç¨‹Svgå›¾ç‰‡è½¬æ¢æˆSvgæ ¼å¼çš„å­—ç¬¦ä¸²ï¼ˆå¯è½¬æ¢Urlå‚æ•°ï¼‰
         /// </summary>
         /// <param name="url"></param>
         /// <returns></returns>
-        public static String ToSvgStr(String url)
+        public static string ToSvgStr(string url)
         {
-            var svg = XServer.Common.GetResponseString(url);
-            if (!string.IsNullOrEmpty(svg))
+            var svg = Wlniao.Net.ApiClient.Get(url);
+            if (string.IsNullOrEmpty(svg))
             {
-                svg = svg.Substring(svg.IndexOf("<svg"));
-                svg = System.Text.RegularExpressions.Regex.Replace(svg, "<!--.*?-->", string.Empty);
-                if (url.IndexOf('?') > 0)
+                return svg;
+            }
+            svg = svg.Substring(svg.IndexOf("<svg", StringComparison.Ordinal));
+            svg = System.Text.RegularExpressions.Regex.Replace(svg, "<!--.*?-->", string.Empty);
+            if (url.IndexOf('?') > 0)
+            {
+                url = url.Substring(url.IndexOf('?') + 1);
+                var args = StringUtil.GetQueryString(url);
+                if (args != null && args.Count > 0)
                 {
-                    url = url.Substring(url.IndexOf('?') + 1);
-                    var args = strUtil.GetQueryString(url);
-                    if (args != null && args.Count > 0)
-                    {
-                        var attr = "";
-                        foreach (var arg in args)
-                        {
-                            attr += " " + arg.Key + "=\"" + arg.Value + "\"";
-                        }
-                        return svg.Substring(0, svg.IndexOf("<g") + 2) + attr + svg.Substring(svg.IndexOf("<g") + 2);
-                    }
+                    var attr = args.Aggregate("", (current, arg) => current + (" " + arg.Key + "=\"" + arg.Value + "\""));
+                    return svg.Substring(0, svg.IndexOf("<g", StringComparison.Ordinal) + 2) + attr + svg.Substring(svg.IndexOf("<g", StringComparison.Ordinal) + 2);
                 }
             }
             return svg;
@@ -969,43 +969,55 @@ namespace Wlniao
 
         
         /// <summary>
-        /// ¸ù¾İ²»Í¬½øÖÆµÄĞ´·¨·µ»Ø¶ÔÓ¦ÊıÖµ
+        /// æ ¹æ®ä¸åŒè¿›åˆ¶çš„å†™æ³•è¿”å›å¯¹åº”æ•°å€¼
         /// </summary>
-        /// <param name="literal">¸÷½øÖÆĞ´·¨</param>
-        /// <returns>¶ÔÓ¦ÊıÖµ</returns>
+        /// <param name="literal">å„è¿›åˆ¶å†™æ³•</param>
+        /// <returns>å¯¹åº”æ•°å€¼</returns>
         public static long Identity(long literal)
         {
             return literal;
         }
 
         /// <summary>
-        /// ¸ù¾İ²»Í¬½øÖÆµÄĞ´·¨·µ»Ø¶ÔÓ¦ÊıÖµ
+        /// æ ¹æ®ä¸åŒè¿›åˆ¶çš„å†™æ³•è¿”å›å¯¹åº”æ•°å€¼
         /// </summary>
-        /// <param name="literal">¸÷½øÖÆĞ´·¨</param>
-        /// <returns>¶ÔÓ¦ÊıÖµ</returns>
+        /// <param name="literal">å„è¿›åˆ¶å†™æ³•</param>
+        /// <returns>å¯¹åº”æ•°å€¼</returns>
         public static ulong Identity(ulong literal)
         {
             return literal;
         }
 
         /// <summary>
-        /// ¸ù¾İ²»Í¬½øÖÆµÄĞ´·¨·µ»Ø¶ÔÓ¦ÊıÖµ
+        /// æ ¹æ®ä¸åŒè¿›åˆ¶çš„å†™æ³•è¿”å›å¯¹åº”æ•°å€¼
         /// </summary>
-        /// <param name="literal">¸÷½øÖÆĞ´·¨</param>
-        /// <returns>¶ÔÓ¦ÊıÖµ</returns>
+        /// <param name="literal">å„è¿›åˆ¶å†™æ³•</param>
+        /// <returns>å¯¹åº”æ•°å€¼</returns>
         public static float Identity(float literal)
         {
             return literal;
         }
 
         /// <summary>
-        /// ¸ù¾İ²»Í¬½øÖÆµÄĞ´·¨·µ»Ø¶ÔÓ¦ÊıÖµ
+        /// æ ¹æ®ä¸åŒè¿›åˆ¶çš„å†™æ³•è¿”å›å¯¹åº”æ•°å€¼
         /// </summary>
-        /// <param name="literal">¸÷½øÖÆĞ´·¨</param>
-        /// <returns>¶ÔÓ¦ÊıÖµ</returns>
+        /// <param name="literal">å„è¿›åˆ¶å†™æ³•</param>
+        /// <returns>å¯¹åº”æ•°å€¼</returns>
         public static double Identity(double literal)
         {
             return literal;
+        }
+
+        /// <summary>
+        /// å¯¹è±¡è½¬æ¢ä¸º Dictionaryï¼ˆAOT å®‰å…¨ï¼ŒåŸºäºæºç”Ÿæˆå…ƒæ•°æ®ï¼Œé›¶åå°„ï¼‰
+        /// </summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="obj">éœ€è¦è½¬æ¢çš„å¯¹è±¡</param>
+        /// <param name="typeInfo">ç”± JsonSerializerContext ç”Ÿæˆçš„ç±»å‹å…ƒæ•°æ®</param>
+        /// <returns></returns>
+        public static Dictionary<string, object> ObjectToDictionary<T>(this T obj, JsonTypeInfo<T> typeInfo)
+        {
+            return obj.ToDictionary(typeInfo);
         }
     }
 }

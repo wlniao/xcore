@@ -1,10 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-using System.Threading;
-using System.Net;
-using System.Net.Sockets;
-namespace Wlniao.Net.Dns
+﻿namespace Wlniao.Net.Dns
 {
     /// <summary>
     /// SPF record class.
@@ -38,7 +32,7 @@ namespace Wlniao.Net.Dns
         {
             // SPF RR
 
-            string text = DnsTool.ReadCharacterString(reply, ref offset);
+            var text = DnsTool.ReadCharacterString(reply, ref offset);
 
             return new DnsRecord_SPF(name, text, ttl);
         }

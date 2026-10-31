@@ -20,11 +20,13 @@
 
 ===============================================================================*/
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using System.Text.Unicode;
+using System.Text.Encodings.Web;
 using Wlniao.Log;
 
 namespace Wlniao
@@ -32,23 +34,30 @@ namespace Wlniao
     /// <summary>
     /// XCore内部运行信息及状态
     /// </summary>
-    public partial class XCore
+    public class XCore
     {
         /// <summary>
         /// 单线程锁
         /// </summary>
-        public static Object Lock = new object();
+        public static object Lock = new();
         /// <summary>
-        /// 框架初始化时间
+        /// 框架启动计时器（单调时钟）。
+        /// 不用 DateTime.Now 是因为墙钟受 NTP 校时、手动改时间影响，可能算出负值或跳变。
         /// </summary>
-        internal static DateTime _startup_time = DateTime.Now;
+        internal static readonly System.Diagnostics.Stopwatch _startup_watch = System.Diagnostics.Stopwatch.StartNew();
+        /// <summary>
+        /// 最近一次 Init() 的内部耗时（毫秒），尚未执行过为 -1
+        /// </summary>
+        private static double _init_use_ms = -1;
         /// <summary>
         /// 重新初始化状态
         /// </summary>
         public static void Init()
         {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             Config.Clear();
             Loger.logLevel = LogLevel.None;
+            _init_use_ms = sw.Elapsed.TotalMilliseconds;
         }
         /// <summary>
         /// 输出系统信息
@@ -57,6 +66,9 @@ namespace Wlniao
         {
             try
             {
+                // 必须在任何输出之前取样：下面 ASCII 那 20 行同步控制台 I/O 在 Windows 上往往是最大耗时项，
+                // 放到打印前再取会把输出耗时也算进启动耗时里。
+                var startupElapsed = _startup_watch.Elapsed.TotalMilliseconds;
                 Console.ForegroundColor = ConsoleColor.DarkCyan;
                 if (!Runtime.SysInfo.IsWindows)
                 {
@@ -100,19 +112,19 @@ namespace Wlniao
                 }
                 Console.ResetColor();
                 Console.WriteLine("");
-                if (!String.IsNullOrEmpty(XServerId))
+                if (!string.IsNullOrEmpty(XServerId))
                 {
                     Console.WriteLine("XServerId            " + XServerId);
                 }
-                if (!String.IsNullOrEmpty(WebHost))
+                if (!string.IsNullOrEmpty(WebHost))
                 {
                     Console.WriteLine("Web Host             " + WebHost);
                 }
-                if (!String.IsNullOrEmpty(WebNode))
+                if (!string.IsNullOrEmpty(WebNode))
                 {
                     Console.WriteLine("Program Node         " + WebNode);
                 }
-                if (!String.IsNullOrEmpty(ProgramVersion))
+                if (!string.IsNullOrEmpty(ProgramVersion))
                 {
                     Console.WriteLine("Program Version      " + ProgramVersion);
                 }
@@ -129,10 +141,18 @@ namespace Wlniao
                 Console.WriteLine("    OpenApi          Load Finish");
                 Console.WriteLine("    XServer          Load Finish");
                 Console.WriteLine("    HttpEngine       Load Finish");
-                Console.WriteLine("\r\nInit Use:        " + DateTime.Now.Subtract(_startup_time).TotalMilliseconds.ToString("F2") + "ms");
+                Console.WriteLine("");
+                Console.WriteLine("    Startup Elapsed  " + startupElapsed.ToString("F2") + "ms");
+                if (_init_use_ms >= 0)
+                {
+                    Console.WriteLine("    Init Use         " + _init_use_ms.ToString("F2") + "ms");
+                }
                 Console.WriteLine("");
             }
-            catch { }
+            catch (Exception ex)
+            {
+                Loger.Error($"XCore信息输出异常: {ex.Message}, 堆栈: {ex.StackTrace}");
+            }
         }
 
 
@@ -140,6 +160,16 @@ namespace Wlniao
         /// 托管的SSL证书检查服务
         /// </summary>
         public static Func<HttpRequestMessage, X509Certificate2?, X509Chain?, SslPolicyErrors, bool> ServerCertificateCustomValidationCallback = ServerCertificateCustomValidation;
+        
+        /// <summary>
+        /// 基础的JSON序列化选项
+        /// </summary>
+        public static JsonSerializerOptions JsonSerializerOptions = new ()
+        {
+            Encoder = JavaScriptEncoder.Create(UnicodeRanges.All), //Json序列化的时候对中文进行处理
+            UnknownTypeHandling = System.Text.Json.Serialization.JsonUnknownTypeHandling.JsonNode
+        };
+        
         /// <summary>
         /// 内置SSL证书检查服务（放通内部自签CA）
         /// </summary>
@@ -148,16 +178,27 @@ namespace Wlniao
         /// <param name="chain"></param>
         /// <param name="sslErrors"></param>
         /// <returns></returns>
-        private static bool ServerCertificateCustomValidation(HttpRequestMessage requestMessage, X509Certificate2? certificate, X509Chain? chain, SslPolicyErrors sslErrors)
+        internal static bool ServerCertificateCustomValidation(HttpRequestMessage requestMessage, X509Certificate2? certificate, X509Chain? chain, SslPolicyErrors sslErrors)
         {
             if (sslErrors == SslPolicyErrors.None)
             {
                 return true;
             }
-            if (chain != null && chain.ChainPolicy != null && chain.ChainPolicy.ExtraStore != null && chain.ChainPolicy.ExtraStore.Count > 0)
+            // 证书链空白时，直接返回异常
+            if (chain == null || chain.ChainPolicy.ExtraStore.Count == 0)
             {
-                var print = chain?.ChainPolicy?.ExtraStore?.LastOrDefault()?.Thumbprint.ToLower();
-                if (print == "ff32d07177d55d328a1307595ca21331e1b8149f" || print == "c7a791caaf68b5b46bde11175463f11071fa8675")
+                return false;
+            }
+            // 证书链大于0（包含根证书、中间 CA 等）遍历证书链查找受信任证书
+            foreach (var cert in chain.ChainElements.Select(chainElement => chainElement.Certificate))
+            {
+                // 根证书是自签名的（颁发者与主题相同），判断CA证书的指纹是否受信任
+                if (cert.Issuer == cert.Subject && cert.Thumbprint?.ToLower() is "ff32d07177d55d328a1307595ca21331e1b8149f")
+                {
+                    return true;
+                }
+                // 中间证书，判断是否长效期的二级CA
+                if(cert.Thumbprint?.ToLower() is "202a1b4447e29152d34a08e5821961ea3a4b16ed" or "c7a791caaf68b5b46bde11175463f11071fa8675")
                 {
                     return true;
                 }
@@ -165,49 +206,15 @@ namespace Wlniao
             return false;
         }
 
-        /// <summary>
-        /// 关闭服务端SSL证书检查
-        /// </summary>
-        public static void CloseServerCertificateValidation()
-        {
-            XCore.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
-            System.Net.ServicePointManager.ServerCertificateValidationCallback = new System.Net.Security.RemoteCertificateValidationCallback(delegate { return true; });
-        }
-
         #region 系统信息
-        private static Int64 nowUnix = 0;
-        private static Int16 microNode = 0;
-        private static String startupTime = null;
-        private static String startupRoot = null;
-        private static String sessionEncryptKey = null;
-        private static String _XServerId = null;
-        private static String _XServerIP = null;
-        private static String _WebNode = null;
-        private static String _WebHost = null;
-        private static String _Webroxy = null;
-        /// <summary>
-        /// 当前系统Unix时间戳
-        /// </summary>
-        public static Int64 NowUnix
-        {
-            get
-            {
-                if (nowUnix == 0)
-                {
-                    nowUnix = 1;
-                    nowUnix = DateTools.GetUnix();
-                    System.Threading.Tasks.Task.Run(() =>
-                    {
-                        while (true)
-                        {
-                            System.Threading.Tasks.Task.Delay(1000).Wait();
-                            nowUnix = DateTools.GetUnix();
-                        }
-                    });
-                }
-                return nowUnix;
-            }
-        }
+        private static short microNode = 0;
+        private static string startupTime = null;
+        private static string startupRoot = null;
+        private static string sessionEncryptKey = null;
+        private static string _XServerId = null;
+        private static string _WebNode = null;
+        private static string _WebHost = null;
+        private static string _Webroxy = null;
         /// <summary>
         /// 程序启动时间
         /// </summary>
@@ -225,7 +232,7 @@ namespace Wlniao
         /// <summary>
         /// 程序启动路径，默认为 /
         /// </summary>
-        public static String StartupRoot
+        public static string StartupRoot
         {
             get
             {
@@ -239,9 +246,9 @@ namespace Wlniao
                     startupRoot = Config.GetEnvironment("WLN_STARTUP_ROOT", System.IO.Directory.GetCurrentDirectory());
                     if (startupRoot.IndexOf('/') >= 0)
                     {
-                        if (startupRoot.IndexOf("/bin") > 0)
+                        if (startupRoot.IndexOf("/bin", StringComparison.Ordinal) > 0)
                         {
-                            startupRoot = startupRoot.Substring(0, startupRoot.IndexOf("/bin") + 1);
+                            startupRoot = startupRoot.Substring(0, startupRoot.IndexOf("/bin", StringComparison.Ordinal) + 1);
                         }
                         else if (!startupRoot.EndsWith("/"))
                         {
@@ -250,9 +257,9 @@ namespace Wlniao
                     }
                     else
                     {
-                        if (startupRoot.IndexOf("\\bin") > 0)
+                        if (startupRoot.IndexOf("\\bin", StringComparison.Ordinal) > 0)
                         {
-                            startupRoot = startupRoot.Substring(0, startupRoot.IndexOf("\\bin") + 1);
+                            startupRoot = startupRoot.Substring(0, startupRoot.IndexOf("\\bin", StringComparison.Ordinal) + 1);
                         }
                         else if (!startupRoot.EndsWith("\\"))
                         {
@@ -267,30 +274,31 @@ namespace Wlniao
         /// <summary>
         /// 框架的根目录
         /// </summary>
-        public const String FrameworkRoot = "xcore";
-        private static int port = 0;
+        public const string FrameworkRoot = "xcore";
+        private static int _port = 0;
         /// <summary>
         /// 默认监听端口
         /// </summary>
-        public static Int32 ListenPort
+        public static int ListenPort
         {
             get
             {
-                if (port == 0)
+                if (_port != 0)
                 {
-                    port = cvt.ToInt(Config.GetConfigs("WLN_LISTEN_PORT"));
-                    if (port <= 0)
-                    {
-                        port = 5000;
-                    }
+                    return _port;
                 }
-                return port;
+                _port = Convert.ToInt(Config.GetConfigs("WLN_LISTEN_PORT"));
+                if (_port <= 0)
+                {
+                    _port = 5000;
+                }
+                return _port;
             }
         }
         /// <summary>
         /// 默认监听地址
         /// </summary>
-        public static String ListenUrls
+        public static string ListenUrls
         {
             get
             {
@@ -308,31 +316,31 @@ namespace Wlniao
         /// <summary>
         /// 是否为开发测试环境
         /// </summary>
-        public static Boolean IsDevTest
-        {
-            get
-            {
-                return Config.GetConfigs("WLN_DEVTEST").ToLower() == "true";
-            }
-        }
+        public static bool IsDevTest => Config.GetConfigs("WLN_DEVTEST").ToLower() == "true";
 
         /// <summary>
-        /// 是否微服务允许节点
+        /// 程序访问是否通过HTTPS
         /// </summary>
-        public static Boolean IsMicroservicesNode
+        public static bool IsUseHttps { get; set; } = true;
+        
+        /// <summary>
+        /// 是否微服务运行节点
+        /// </summary>
+        public static bool IsMicroservicesNode
         {
             get
             {
-                if (microNode == 0)
+                if (microNode != 0)
                 {
-                    if (Environment.GetEnvironmentVariable("MicroservicesNode") == "true")
-                    {
-                        microNode = 1;
-                    }
-                    else
-                    {
-                        microNode = -1;
-                    }
+                    return microNode > 0;
+                }
+                if (Environment.GetEnvironmentVariable("MicroservicesNode") == "true")
+                {
+                    microNode = 1;
+                }
+                else
+                {
+                    microNode = -1;
                 }
                 return microNode > 0;
             }
@@ -345,25 +353,8 @@ namespace Wlniao
         {
             get
             {
-                if (_XServerId == null)
-                {
-                    _XServerId = Config.GetConfigs("XServerId");
-                }
+                _XServerId ??= Config.GetConfigs("XServerId");
                 return _XServerId;
-            }
-        }
-        /// <summary>
-        /// 服务器IP
-        /// </summary>
-        public static string XServerIP
-        {
-            get
-            {
-                if (string.IsNullOrEmpty(_XServerIP))
-                {
-                    _XServerIP = OpenApi.Tool.GetIP();
-                }
-                return _XServerIP;
             }
         }
         /// <summary>
@@ -374,11 +365,7 @@ namespace Wlniao
             get
             {
                 var attributes = System.Reflection.Assembly.GetExecutingAssembly().GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), true);
-                if (attributes != null && attributes.Length > 0)
-                {
-                    return ((System.Reflection.AssemblyInformationalVersionAttribute)attributes[0]).InformationalVersion;
-                }
-                return "";
+                return attributes is { Length: > 0 } ? ((System.Reflection.AssemblyInformationalVersionAttribute)attributes[0]).InformationalVersion : "";
             }
         }
         /// <summary>
@@ -388,12 +375,8 @@ namespace Wlniao
         {
             get
             {
-                var attributes = System.Reflection.Assembly.GetEntryAssembly().GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), true);
-                if (attributes != null && attributes.Length > 0)
-                {
-                    return ((System.Reflection.AssemblyInformationalVersionAttribute)attributes[0]).InformationalVersion;
-                }
-                return "";
+                var attributes = System.Reflection.Assembly.GetEntryAssembly()?.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), true);
+                return attributes is { Length: > 0 } ? ((System.Reflection.AssemblyInformationalVersionAttribute)attributes[0]).InformationalVersion : "";
             }
         }
         /// <summary>
@@ -403,12 +386,8 @@ namespace Wlniao
         {
             get
             {
-                var files = System.Reflection.Assembly.GetEntryAssembly();
-                if (files != null)
-                {
-                    return DateTools.GetUnix(new System.IO.FileInfo(files.Location).LastWriteTime);
-                }
-                return 0;
+                var exePath = Environment.ProcessPath;
+                return exePath != null ? DateTools.GetUnix(new System.IO.FileInfo(exePath).LastWriteTime) : 0;
             }
         }
 
@@ -419,13 +398,11 @@ namespace Wlniao
         {
             get
             {
-                if (_WebNode == null)
-                {
-                    _WebNode = Config.GetConfigs("WLN_NODE", "xcore");
-                }
+                _WebNode ??= Config.GetConfigs("WLN_NODE", "xcore");
                 return _WebNode;
             }
         }
+        
         /// <summary>
         /// 当前程序Web服务地址(通过WLN_HOST进行设置)
         /// </summary>
@@ -433,13 +410,11 @@ namespace Wlniao
         {
             get
             {
-                if (_WebHost == null)
-                {
-                    _WebHost = Config.GetConfigs("WLN_HOST", "http://127.0.0.1:" + ListenPort);
-                }
+                _WebHost ??= Config.GetConfigs("WLN_HOST", "http://127.0.0.1:" + ListenPort);
                 return _WebHost;
             }
         }
+        
         /// <summary>
         /// Webroxy代理服务器地址
         /// </summary>
@@ -447,13 +422,11 @@ namespace Wlniao
         {
             get
             {
-                if (_Webroxy == null)
-                {
-                    _Webroxy = Config.GetConfigs("Webroxy");
-                }
+                _Webroxy ??= Config.GetConfigs("Webroxy");
                 return _Webroxy;
             }
         }
+        
         /// <summary>
         /// 根据配置信息计算得出相对固定的加密密钥
         /// </summary>
@@ -461,13 +434,14 @@ namespace Wlniao
         {
             get
             {
-                if (sessionEncryptKey == null)
+                if (sessionEncryptKey != null)
                 {
-                    sessionEncryptKey = Config.GetConfigs("SessionEncryptKey");
-                    if (string.IsNullOrEmpty(sessionEncryptKey))
-                    {
-                        sessionEncryptKey = Encryptor.Md5Encryptor16(WebNode + WebHost + DbConnectInfo.WLN_CONNSTR_TYPE + DbConnectInfo.WLN_CONNSTR_NAME).ToLower();
-                    }
+                    return sessionEncryptKey;
+                }
+                sessionEncryptKey = Config.GetConfigs("SessionEncryptKey");
+                if (string.IsNullOrEmpty(sessionEncryptKey))
+                {
+                    sessionEncryptKey = Encryptor.Md5Encryptor16(WebNode + WebHost + DbConnectInfo.WLN_CONNSTR_TYPE + DbConnectInfo.WLN_CONNSTR_NAME).ToLower();
                 }
                 return sessionEncryptKey;
             }

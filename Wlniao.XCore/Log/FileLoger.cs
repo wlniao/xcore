@@ -72,59 +72,75 @@ namespace Wlniao.Log
         /// 输出Debug级别的日志
         /// </summary>
         /// <param name="message"></param>
-        public void Debug(String message)
+        public void Debug(string message)
         {
             if (Level <= LogLevel.Debug)
             {
-                Loger.Console(string.Format("{0} => {1}", DateTools.Format(), message), ConsoleColor.White);
+                Write("debug", message);
+                if (Loger.LogLocal == "console")
+                {
+                    Loger.Console(string.Format("{0} => {1}", DateTools.Format(), message), ConsoleColor.White);
+                }
             }
         }
         /// <summary>
         /// 输出Info级别的日志
         /// </summary>
         /// <param name="message"></param>
-        public void Info(String message)
+        public void Info(string message)
         {
             if (Level <= LogLevel.Information)
             {
                 Write("info", message);
-                Loger.Console(string.Format("{0} => {1}", DateTools.Format(), message), ConsoleColor.Gray);
+                if (Loger.LogLocal == "console")
+                {
+                    Loger.Console(string.Format("{0} => {1}", DateTools.Format(), message), ConsoleColor.Gray);
+                }
             }
         }
         /// <summary>
         /// 输出Warn级别的日志
         /// </summary>
         /// <param name="message"></param>
-        public void Warn(String message)
+        public void Warn(string message)
         {
             if (Level <= LogLevel.Warning)
             {
                 Write("warn", message);
-                Loger.Console(string.Format("{0} => {1}", DateTools.Format(), message), ConsoleColor.DarkYellow);
+                if (Loger.LogLocal == "console")
+                {
+                    Loger.Console(string.Format("{0} => {1}", DateTools.Format(), message), ConsoleColor.DarkYellow);
+                }
             }
         }
         /// <summary>
         /// 输出Error级别的日志
         /// </summary>
         /// <param name="message"></param>
-        public void Error(String message)
+        public void Error(string message)
         {
             if (Level <= LogLevel.Error)
             {
                 Write("error", message);
-                Loger.Console(string.Format("{0} => {1}", DateTools.Format(), message), ConsoleColor.Red);
+                if (Loger.LogLocal == "console")
+                {
+                    Loger.Console(string.Format("{0} => {1}", DateTools.Format(), message), ConsoleColor.Red);
+                }
             }
         }
         /// <summary>
         /// 输出Fatal级别的日志
         /// </summary>
         /// <param name="message"></param>
-        public void Fatal(String message)
+        public void Fatal(string message)
         {
             if (Level <= LogLevel.Critical)
             {
                 Write("fatal", message);
-                Loger.Console(string.Format("{0} => {1}", DateTools.Format(), message), ConsoleColor.Magenta);
+                if (Loger.LogLocal == "console")
+                {
+                    Loger.Console(string.Format("{0} => {1}", DateTools.Format(), message), ConsoleColor.Magenta);
+                }
             }
         }
 
@@ -133,11 +149,24 @@ namespace Wlniao.Log
         /// </summary>
         /// <param name="topic"></param>
         /// <param name="message"></param>
-        /// <param name="log_level"></param>
-        public void Topic(String topic, String message, LogLevel log_level)
+        /// <param name="logLevel"></param>
+        /// <param name="consoleLocal"></param>
+        public void Topic(string topic, string message, LogLevel logLevel, bool consoleLocal = true)
         {
             Write(topic, message);
-            Loger.Console(string.Format("[{0}]{1} => {2}", topic, DateTools.Format(), message), ConsoleColor.DarkGray);
+            if (consoleLocal && Level <= logLevel && Loger.LogLocal == "console")
+            {
+                var color = logLevel switch
+                {
+                    LogLevel.Information => ConsoleColor.Gray,
+                    LogLevel.Debug => ConsoleColor.White,
+                    LogLevel.Error => ConsoleColor.Red,
+                    LogLevel.Warning => ConsoleColor.DarkYellow,
+                    LogLevel.Critical => ConsoleColor.Magenta,
+                    _ => ConsoleColor.DarkGray
+                };
+                Loger.Console(string.Format("[{0}]{1} => {2}", topic, DateTools.Format(), message), color);
+            }
         }
 
         /// <summary>
@@ -145,7 +174,7 @@ namespace Wlniao.Log
         /// </summary>
         /// <param name="topic"></param>
         /// <param name="message"></param>
-        internal void Write(String topic, String message)
+        public void Write(string topic, string message)
         {
             try
             {
@@ -159,7 +188,18 @@ namespace Wlniao.Log
                 fs.Flush();
                 fs.Dispose();
             }
-            catch { }
+            catch (Exception ex)
+            {
+                // 记录到控制台，因为日志文件写入失败
+                try
+                {
+                    System.Console.WriteLine($"日志文件写入异常: {ex.Message}, 堆栈: {ex.StackTrace}");
+                }
+                catch
+                {
+                    // 如果连控制台都无法输出，则放弃记录
+                }
+            }
         }
     }
 }

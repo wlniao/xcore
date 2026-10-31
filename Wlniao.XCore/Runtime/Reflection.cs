@@ -21,13 +21,17 @@
 ===============================================================================*/
 using System;
 using System.Collections;
-using System.Reflection;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using Wlniao.Text;
+
 namespace Wlniao.Runtime
 {
     /// <summary>
     /// 封装了反射的常用操作方法
     /// </summary>
+    [Obsolete("Wlniao.Runtime.Reflection 依赖运行时反射，在 NativeAOT / 裁剪环境下不可用，将在下个大版本移除。请改用显式类型化方案或源生成的 JsonSerializerContext。", DiagnosticId = "XCORE0001")]
     public class Reflection
     {
         /// <summary>
@@ -35,7 +39,10 @@ namespace Wlniao.Runtime
         /// </summary>
         /// <param name="typeFullName"></param>
         /// <returns></returns>
-        public static Object GetInstance(String typeFullName)
+        [RequiresUnreferencedCode("通过类型名称创建实例依赖运行时类型解析，在裁剪/AOT 环境下可能失败")]
+        [RequiresDynamicCode("通过类型名称创建实例依赖运行时类型解析，在 NativeAOT 环境下可能失败")]
+        [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2057", Justification = "类型名称由本方法动态拼接，属预期的反射加载场景")]
+        public static object GetInstance(string typeFullName)
         {
             if (typeFullName.IndexOf(',') <= 0)
             {
@@ -51,7 +58,9 @@ namespace Wlniao.Runtime
         /// <param name="t"></param>
         /// <param name="args"></param>
         /// <returns></returns>
-        public static Object GetInstance(Type t, params object[] args)
+        [RequiresUnreferencedCode("通过反射创建实例依赖运行时元数据，在裁剪/AOT 环境下可能失败")]
+        [RequiresDynamicCode("通过反射创建实例依赖运行时代码生成，在 NativeAOT 环境下可能失败")]
+        public static object GetInstance([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type t, params object[] args)
         {
             return Activator.CreateInstance(t, args);
         }
@@ -61,11 +70,13 @@ namespace Wlniao.Runtime
         /// <param name="asmName">不需要后缀名</param>
         /// <param name="typeName"></param>
         /// <returns></returns>
-        public static Object GetInstance(String asmName, String typeName)
+        [RequiresUnreferencedCode("通过程序集名称加载类型依赖运行时反射，在裁剪/AOT 环境下可能失败")]
+        [RequiresDynamicCode("通过程序集名称加载类型依赖运行时反射，在 NativeAOT 环境下可能失败")]
+        public static object GetInstance(string asmName, string typeName)
         {
             // Load不需要ext，LoadFrom需要
-            Assembly asm = Assembly.Load(new AssemblyName(asmName));
-            Type type = asm.GetType(typeName, false, false);
+            var asm = Assembly.Load(new AssemblyName(asmName));
+            var type = asm.GetType(typeName, false, false);
             return GetInstance(type);
         }
         /// <summary>
@@ -74,9 +85,11 @@ namespace Wlniao.Runtime
         /// <param name="asm">程序集</param>
         /// <param name="typeName"></param>
         /// <returns></returns>
-        public static Object GetInstance(Assembly asm, String typeName)
+        [RequiresUnreferencedCode("通过程序集加载类型依赖运行时反射，在裁剪/AOT 环境下可能失败")]
+        [RequiresDynamicCode("通过程序集加载类型依赖运行时反射，在 NativeAOT 环境下可能失败")]
+        public static object GetInstance(Assembly asm, string typeName)
         {
-            Type type = asm.GetType(typeName, false, false);
+            var type = asm.GetType(typeName, false, false);
             return GetInstance(type);
         }
         /// <summary>
@@ -84,7 +97,9 @@ namespace Wlniao.Runtime
         /// </summary>
         /// <param name="t"></param>
         /// <returns></returns>
-        public static PropertyInfo[] GetPropertyList(Type t)
+        [RequiresUnreferencedCode("反射读取属性依赖运行时元数据，在裁剪/AOT 环境下可能失败")]
+        [RequiresDynamicCode("反射读取属性依赖运行时元数据，在 NativeAOT 环境下可能失败")]
+        public static PropertyInfo[] GetPropertyList([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties)] Type t)
         {
             var list = new List<PropertyInfo>();
             var arrp = t.GetRuntimeProperties();
@@ -101,25 +116,33 @@ namespace Wlniao.Runtime
         /// <param name="currentObject"></param>
         /// <param name="propertyName"></param>
         /// <returns></returns>
-        public static Object GetPropertyValue(Object currentObject, String propertyName)
+        [RequiresDynamicCode("Uses reflection to get property values")]
+        [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2072", Justification = "Reflection over object is intentional and safe for this library")]
+        public static object GetPropertyValue(object currentObject, string propertyName)
         {
             if (currentObject == null) return null;
-            if (strUtil.IsNullOrEmpty(propertyName)) return null;
-            PropertyInfo p = currentObject.GetType().GetRuntimeProperty(propertyName);
-            if (p == null) return null;
-            return p.GetValue(currentObject, null);
+            if (StringUtil.IsNullOrEmpty(propertyName)) return null;
+            var p = currentObject.GetType().GetRuntimeProperty(propertyName);
+            return p?.GetValue(currentObject);
         }
+
         /// <summary>
         /// 
         /// </summary>
         /// <param name="currentObject"></param>
         /// <param name="propertyName"></param>
         /// <param name="propertyValue"></param>
-        public static void SetPropertyValue(Object currentObject, String propertyName, Object propertyValue)
+        [RequiresUnreferencedCode("Uses reflection to set property values")]
+        [RequiresDynamicCode("Uses reflection to set property values")]
+        [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026", Justification = "Reflection over object is intentional and safe for this library")]
+        [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2062", Justification = "Reflection over object is intentional and safe for this library")]
+        [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2070", Justification = "Reflection over object is intentional and safe for this library")]
+        [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2072", Justification = "Reflection over object is intentional and safe for this library")]
+        public static void SetPropertyValue(object currentObject, string propertyName, object propertyValue)
         {
             if (currentObject == null)
             {
-                throw new NullReferenceException(String.Format("propertyName={0}, propertyValue={1}", propertyName, propertyValue));
+                throw new NullReferenceException(string.Format("propertyName={0}, propertyValue={1}", propertyName, propertyValue));
             }
             var p = currentObject.GetType().GetRuntimeProperty(propertyName);
             if (p != null)
@@ -134,7 +157,7 @@ namespace Wlniao.Runtime
                     }
                     else if (IsInterface(pt, typeof(IList)))
                     {
-                        var list = (List<Object>)propertyValue;
+                        var list = (List<object>)propertyValue;
                         if (list.Count > 0)
                         {
                             if (list[0] is string)
@@ -182,8 +205,10 @@ namespace Wlniao.Runtime
                                 var listTrue = Activator.CreateInstance(typeOfList);
                                 foreach(var obj in list)
                                 {
-                                    var item = Reflection.GetInstance(type);
-                                    var dic = (Dictionary<String, Object>)obj;
+    #pragma warning disable CS0618 // 类内自递归调用，过渡期内允许使用已 Obsolete 的自身
+                                var item = Reflection.GetInstance(type);
+#pragma warning restore CS0618
+                                    var dic = (Dictionary<string, object>)obj;
                                     var em = dic.GetEnumerator();
                                     while (em.MoveNext())
                                     {
@@ -201,81 +226,55 @@ namespace Wlniao.Runtime
                         p.SetValue(currentObject, propertyValue, null);
                     }
                 }
-                catch { }
+                catch (Exception e)
+                {
+                    Wlniao.Log.Loger.Error($"反射设置属性值异常: {e.Message}, 堆栈: {e.StackTrace}");
+                }
             }
         }
+
         /// <summary>
         /// 获取属性的类型的fullName(对泛型名称做了特殊处理)
         /// </summary>
         /// <param name="p"></param>
         /// <returns></returns>
-        public static String getPropertyTypeName(PropertyInfo p)
+        public static string getPropertyTypeName(PropertyInfo p)
         {
             if (p.PropertyType.IsConstructedGenericType == false)
                 return p.PropertyType.FullName;
-            Type pGenericType = p.PropertyType.GetGenericTypeDefinition();
-            String genericTypeName = pGenericType.FullName.Split('`')[0];            
-            Type[] ts = p.PropertyType.GenericTypeArguments;
-            String args = null;
-            foreach (Type at in ts)
+            var pGenericType = p.PropertyType.GetGenericTypeDefinition();
+            var genericTypeName = pGenericType.FullName.Split('`')[0];            
+            var ts = p.PropertyType.GenericTypeArguments;
+            string args = null;
+            foreach (var at in ts)
             {
                 if (args != null) args += ", ";
                 args += at.FullName;
             }
             return genericTypeName + "<" + args + ">";
         }
+
         /// <summary>
-        /// 
+        /// 参数添加 AOT 反射标记
         /// </summary>
+        /// <param name="type"></param>
         /// <param name="obj"></param>
-        /// <param name="methodName"></param>
+        /// <param name="name"></param>
         /// <returns></returns>
-        public static Object CallMethod(Object obj, String methodName)
+        private static object GetPropertyValueCore([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type type, object obj, string name)
         {
-            return CallMethod(obj, methodName, null);
+            var p = type.GetRuntimeProperty(name);
+            return p?.GetValue(obj);
         }
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="currentType"></param>
-        /// <param name="methodName"></param>
-        /// <returns></returns>
-        public static Object CallMethod(Type currentType, String methodName)
-        {
-            return CallMethod(currentType, methodName, null);
-        }
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="obj"></param>
-        /// <param name="methodName"></param>
-        /// <param name="args"></param>
-        /// <returns></returns>
-        public static Object CallMethod(Object obj, String methodName, object[] args)
-        {
-            //var method = obj.GetType().GetRuntimeMethod(methodName,new Type[] { obj.GetType() });
-            //return method.Invoke(obj, args);
-            var method = obj.GetType().GetMethod(methodName, BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance);
-            return method.Invoke(obj, args);
-            //return obj.GetType().InvokeMember(methodName, BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance, null, obj, args);
-        }
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="currentType"></param>
-        /// <param name="methodName"></param>
-        /// <param name="args"></param>
-        /// <returns></returns>
-        public static Object CallMethod(Type currentType, String methodName, object[] args)
-        {
-            return CallMethod(GetInstance(currentType), methodName, args);
-        }
+
         /// <summary>
         /// 获取 public 实例方法，不包括继承的方法
         /// </summary>
         /// <param name="t"></param>
         /// <returns></returns>
-        public static MethodInfo[] GetMethods(Type t)
+        [RequiresUnreferencedCode("反射读取方法依赖运行时元数据，在裁剪/AOT 环境下可能失败")]
+        [RequiresDynamicCode("反射读取方法依赖运行时元数据，在 NativeAOT 环境下可能失败")]
+        public static MethodInfo[] GetMethods([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)] Type t)
         {
             var methods = new List<MethodInfo>();
             var arr= t.GetRuntimeMethods();
@@ -291,7 +290,9 @@ namespace Wlniao.Runtime
         /// </summary>
         /// <param name="t"></param>
         /// <returns></returns>
-        public static MethodInfo[] GetMethodsWithInheritance(Type t)
+        [RequiresUnreferencedCode("反射读取方法依赖运行时元数据，在裁剪/AOT 环境下可能失败")]
+        [RequiresDynamicCode("反射读取方法依赖运行时元数据，在 NativeAOT 环境下可能失败")]
+        public static MethodInfo[] GetMethodsWithInheritance([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)] Type t)
         {
             var methods = new List<MethodInfo>();
             var arr = t.GetRuntimeMethods();
@@ -311,7 +312,9 @@ namespace Wlniao.Runtime
         /// <param name="t"></param>
         /// <param name="attributeType"></param>
         /// <returns></returns>
-        public static Attribute GetAttribute(Type t, Type attributeType)
+        [RequiresUnreferencedCode("反射读取特性依赖运行时元数据，在裁剪/AOT 环境下可能失败")]
+        [RequiresDynamicCode("反射读取特性依赖运行时元数据，在 NativeAOT 环境下可能失败")]
+        public static Attribute GetAttribute([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.PublicNestedTypes | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicEvents)] Type t, Type attributeType)
         {
             var members = t.GetTypeInfo().GetMembers();
             foreach (var member in members)
@@ -348,7 +351,7 @@ namespace Wlniao.Runtime
         /// <returns></returns>
         public static object[] GetAttributes(MemberInfo memberInfo)
         {
-            var attributes = new List<Object>();
+            var attributes = new List<object>();
             var iCustomAttributes = memberInfo.GetCustomAttributes(false);
             var customAttributes = iCustomAttributes.GetEnumerator();
             while (customAttributes.MoveNext())
@@ -365,7 +368,7 @@ namespace Wlniao.Runtime
         /// <returns></returns>
         public static object[] GetAttributes(MemberInfo memberInfo, Type attributeType)
         {
-            var attributes = new List<Object>();
+            var attributes = new List<object>();
             var iCustomAttributes = memberInfo.GetCustomAttributes(attributeType, false);
             var customAttributes = iCustomAttributes.GetEnumerator();
             while (customAttributes.MoveNext())
@@ -379,12 +382,12 @@ namespace Wlniao.Runtime
         /// </summary>
         /// <param name="type"></param>
         /// <returns></returns>
-        public static Boolean IsBaseType(Type type)
+        public static bool IsBaseType(Type type)
         {
             return type == typeof(int) ||
                 type == typeof(long) ||
                 type == typeof(short) ||
-                type == typeof(String) ||
+                type == typeof(string) ||
                 type == typeof(DateTime) ||
                 type == typeof(bool) ||
                 type == typeof(double) ||
@@ -398,10 +401,12 @@ namespace Wlniao.Runtime
         /// <param name="t">需要判断的类型</param>
         /// <param name="interfaceType">是否实现的接口</param>
         /// <returns></returns>
-        public static Boolean IsInterface(Type t, Type interfaceType)
+        [RequiresUnreferencedCode("反射读取接口依赖运行时元数据，在裁剪/AOT 环境下可能失败")]
+        [RequiresDynamicCode("反射读取接口依赖运行时元数据，在 NativeAOT 环境下可能失败")]
+        public static bool IsInterface([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.Interfaces)] Type t, Type interfaceType)
         {
-            Type[] interfaces = t.GetTypeInfo().GetInterfaces();
-            foreach (Type type in interfaces)
+            var interfaces = t.GetTypeInfo().GetInterfaces();
+            foreach (var type in interfaces)
             {
                 if (interfaceType.FullName.Equals(type.FullName)) return true;
             }

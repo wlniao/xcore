@@ -22,9 +22,9 @@
 using System;
 using System.Net;
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.Unicode;
+using System.Text.Json.Serialization.Metadata;
+using Wlniao.Log;
 using Wlniao.Net;
 using Wlniao.Runtime;
 
@@ -42,7 +42,7 @@ namespace Wlniao.Caching
         /// <summary>
         /// 使用的数据库序号
         /// </summary>
-        public static int Select = cvt.ToInt(Config.GetConfigs("WLN_REDIS_DB"));
+        public static int Select = Convert.ToInt(Config.GetConfigs("WLN_REDIS_DB"));
         /// <summary>
         /// 判断Redis缓存是否可用
         /// </summary>
@@ -50,53 +50,49 @@ namespace Wlniao.Caching
         {
             get
             {
-                if (_canuse == 0 && Instance == null)
+                return _canuse switch
                 {
-                    return _canuse > 0;
-                }
-                else
-                {
-                    return true;
-                }
+                    > 0 => _canuse > 0,
+                    0 when Instance == null => _canuse > 0,
+                    _ => false
+                };
             }
         }
-        /// <summary>
-        /// 下次尝试链接时间
-        /// </summary>
-        private static DateTime nextconnect = DateTime.MinValue;
+        
         /// <summary>
         /// Redis链接字符串
         /// </summary>
-        public static String ConnStr
+        public static string ConnStr
         {
             get
             {
                 lock (_lock)
                 {
-                    if (_connstr == null)
+                    if (_connstr != null)
                     {
-                        var connstr = Config.GetConfigs("WLN_REDIS");
-                        if (string.IsNullOrEmpty(connstr))
+                        return _connstr;
+                    }
+                    var connstr = Config.GetConfigs("WLN_REDIS");
+                    if (string.IsNullOrEmpty(connstr))
+                    {
+                        var host = Config.GetConfigs("WLN_REDIS_HOST");
+                        var pass = Config.GetEncrypt("WLN_REDIS_PASS", Config.Secret);
+                        var user = Config.GetEncrypt("WLN_REDIS_USER", Config.Secret);
+                        var port = Convert.ToInt(Config.GetConfigs("WLN_REDIS_PORT", "6379"));
+                        if (port is > 0 and < 65535 && !string.IsNullOrEmpty(host))
                         {
-                            var host = Config.GetConfigs("WLN_REDIS_HOST");
-                            var pass = Config.GetEncrypt("WLN_REDIS_PASS", Config.Secret);
-                            var user = Config.GetEncrypt("WLN_REDIS_USER", Config.Secret);
-                            var port = cvt.ToInt(Config.GetConfigs("WLN_REDIS_PORT", "6379"));
-                            if (port > 0 && port < 65535 && !string.IsNullOrEmpty(host))
+                            connstr = host + ":" + port;
+                            if (!string.IsNullOrEmpty(pass))
                             {
-                                connstr = host + ":" + port;
-                                if (!string.IsNullOrEmpty(pass))
-                                {
-                                    connstr += ",password=" + pass;
-                                }
-                                if (!string.IsNullOrEmpty(user))
-                                {
-                                    connstr += ",username=" + user;
-                                }
+                                connstr += ",password=" + pass;
+                            }
+                            if (!string.IsNullOrEmpty(user))
+                            {
+                                connstr += ",username=" + user;
                             }
                         }
-                        _connstr = connstr ?? "";
                     }
+                    _connstr = connstr ?? "";
                 }
                 return _connstr;
             }
@@ -108,19 +104,17 @@ namespace Wlniao.Caching
         {
             get
             {
-                if(_instance == null)
+                if (_instance != null)
                 {
-                    lock (_lock)
-                    {
-                        try
-                        {
-                            return UseConnStr(ConnStr);
-                        }
-                        catch (Exception ex)
-                        {
-                            throw new Exception("Redis connection configuration error: " + ex.Message);
-                        }
-                    }
+                    return _instance;
+                }
+                try
+                {
+                    _instance = UseConnStr(ConnStr);
+                }
+                catch (Exception ex)
+                {
+                    throw new Exception("Redis connection configuration error: " + ex.Message);
                 }
                 return _instance;
             }
@@ -136,73 +130,69 @@ namespace Wlniao.Caching
         /// <param name="connstr"></param>
         internal static RedisClient UseConnStr(string connstr)
         {
+            if (string.IsNullOrEmpty(connstr))
+            {
+                return null;
+            }
             var args = connstr.Split(',', StringSplitOptions.RemoveEmptyEntries);
+            var instance = new RedisClient { SelectDb = Select };
             foreach (var item in args)
             {
-                if (_instance == null)
-                {
-                    _instance = new RedisClient();
-                    _instance.SelectDB = Select;
-                }
                 var arg = item.Trim();
                 if (arg.StartsWith("password="))
                 {
-                    _instance.Password = arg.Substring(9);
+                    instance.Password = arg.Substring(9);
                 }
                 else if (arg.StartsWith("username="))
                 {
-                    _instance.Username = arg.Substring(9);
+                    instance.Username = arg.Substring(9);
                 }
                 else
                 {
                     _canuse = 1;
                     var ips = arg.Split(':', StringSplitOptions.RemoveEmptyEntries);
-                    if (ips.Length == 2 && int.TryParse(ips[1], out int port))
+                    if (ips.Length == 2 && int.TryParse(ips[1], out var port))
                     {
-                        _instance.AddEndPoint(new DnsEndPoint(ips[0], port));
+                        instance.AddEndPoint(new DnsEndPoint(ips[0], port));
                     }
                     else
                     {
-                        _instance.AddEndPoint(new DnsEndPoint(ips[0], 6379));
+                        instance.AddEndPoint(new DnsEndPoint(ips[0], 6379));
                     }
                 }
             }
-            return _instance;
+            return instance;
         }
         /// <summary>
         /// 
         /// </summary>
         /// <param name="key"></param>
+        /// <param name="usePool"></param>
         /// <returns></returns>
-        public static string Get(string key)
+        public static string Get(string key, bool usePool = false)
         {
             try
             {
-                return Instance.Get(key);
+                return usePool ? Instance.Get(key) : UseConnStr(ConnStr).Get(key);
             }
-            catch (Exception ex)
+            catch (Exception e)
             {
-                log.Topic("xcore", "Caching.Redis.Get => " + ex.Message);
+                Loger.Topic("xcore", "Caching.Redis.Get => " + e.Message, Log.LogLevel.Error);
             }
             return "";
         }
+        
         /// <summary>
-        /// 
+        /// 获取一个缓存项（AOT 安全：通过源生成的 JsonTypeInfo&lt;T&gt; 反序列化）
         /// </summary>
-        /// <typeparam name="T"></typeparam>
+        /// <typeparam name="T">缓存值类型</typeparam>
         /// <param name="key"></param>
+        /// <param name="typeInfo">源生成的 JSON 元数据</param>
         /// <returns></returns>
-        public static T Get<T>(String key)
+        public static T Get<T>(string key, JsonTypeInfo<T> typeInfo)
         {
             var str = Get(key);
-            if (!string.IsNullOrEmpty(str))
-            {
-                return JsonSerializer.Deserialize<T>(str, new JsonSerializerOptions
-                {
-                    Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) //Json序列化的时候对中文进行处理
-                });
-            }
-            return default(T);
+            return string.IsNullOrEmpty(str) ? default : JsonSerializer.Deserialize(str, typeInfo);
         }
 
         /// <summary>
@@ -211,19 +201,19 @@ namespace Wlniao.Caching
         /// <param name="key"></param>
         /// <param name="value"></param>
         /// <param name="expire"></param>
-        public static Boolean Set(String key, Byte[] value, Int32 expire)
+        public static bool Set(string key, byte[] value, int expire)
         {
             try
             {
                 return Instance.Set(key, value, expire);
             }
-            catch (XCoreException ex)
+            catch (XCoreException e)
             {
-                log.Topic("xcore", ex.Message);
+                Loger.Topic("xcore", e.Message, Log.LogLevel.Error);
             }
-            catch (Exception ex)
+            catch (Exception e)
             {
-                log.Topic("xcore", "Caching.Redis.Set => " + ex.Message);
+                Loger.Topic("xcore", "Caching.Redis.Set => " + e.Message, Log.LogLevel.Error);
             }
             return false;
         }
@@ -233,43 +223,42 @@ namespace Wlniao.Caching
         /// <param name="key"></param>
         /// <param name="value"></param>
         /// <param name="expire"></param>
-        public static Boolean Set(String key, String value, Int32 expire)
+        public static bool Set(string key, string value, int expire)
         {
-            return Set(key, UTF8Encoding.UTF8.GetBytes(value), expire);
+            return Set(key, Encoding.UTF8.GetBytes(value), expire);
         }
+        
         /// <summary>
-        /// 
+        /// 设置缓存内容（AOT 安全：通过源生成的 JsonTypeInfo&lt;T&gt; 序列化）
         /// </summary>
-        /// <typeparam name="T"></typeparam>
+        /// <typeparam name="T">缓存值类型</typeparam>
         /// <param name="key"></param>
-        /// <param name="obj"></param>
+        /// <param name="obj">要缓存的对象</param>
+        /// <param name="typeInfo">源生成的 JSON 元数据</param>
         /// <param name="expire"></param>
         /// <returns></returns>
-        public static Boolean Set<T>(String key, T obj, Int32 expire)
+        public static bool Set<T>(string key, T obj, JsonTypeInfo<T> typeInfo, int expire)
         {
-            return Set(key, JsonSerializer.Serialize(obj, new JsonSerializerOptions
-            {
-                Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) //Json序列化的时候对中文进行处理
-            }), expire);
+            return Set(key, JsonSerializer.Serialize(obj, typeInfo), expire);
         }
 
         /// <summary>
         /// 
         /// </summary>
         /// <param name="key"></param>
-        public static Boolean KeyDelete(String key)
+        public static bool KeyDelete(string key)
         {
             try
             {
                 return Instance.KeyDelete(key);
             }
-            catch (XCoreException ex)
+            catch (XCoreException e)
             {
-                log.Topic("xcore", ex.Message);
+                Loger.Topic("xcore", e.Message, Log.LogLevel.Error);
             }
-            catch (Exception ex)
+            catch (Exception e)
             {
-                log.Topic("xcore", "Caching.Redis.KeyDelete => " + ex.Message);
+                Loger.Topic("xcore", "Caching.Redis.KeyDelete => " + e.Message, Log.LogLevel.Error);
             }
             return false;
         }
@@ -278,19 +267,19 @@ namespace Wlniao.Caching
         /// 
         /// </summary>
         /// <param name="key"></param>
-        public static Boolean KeyExists(String key)
+        public static bool KeyExists(string key)
         {
             try
             {
                 return Instance.KeyExists(key);
             }
-            catch (XCoreException ex)
+            catch (XCoreException e)
             {
-                log.Topic("xcore", ex.Message);
+                Loger.Topic("xcore", e.Message, Log.LogLevel.Error);
             }
-            catch (Exception ex)
+            catch (Exception e)
             {
-                log.Topic("xcore", "Caching.Redis.KeyExists => " + ex.Message);
+                Loger.Topic("xcore", "Caching.Redis.KeyExists => " + e.Message, Log.LogLevel.Error);
             }
             return false;
 

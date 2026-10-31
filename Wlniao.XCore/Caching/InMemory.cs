@@ -20,21 +20,19 @@
 
 ===============================================================================*/
 using System;
-using System.Collections.Generic;
-using System.Net.Sockets;
-using System.Text;
-using System.Text.Encodings.Web;
+using System.Collections.Concurrent;
+using System.Linq;
 using System.Text.Json;
-using System.Text.Unicode;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Wlniao.Caching
 {
     /// <summary>
     /// InMemory缓存
     /// </summary>
-    public class InMemory
+    public static class InMemory
     {
-        private static Dictionary<String, CacheData> cache = new Dictionary<String, CacheData>();
+        private static readonly ConcurrentDictionary<string, CacheData> Cache = new();
 
 
         /// <summary>
@@ -43,51 +41,47 @@ namespace Wlniao.Caching
         /// <param name="key"></param>
         /// <param name="value"></param>
         /// <param name="expireSeconds"></param>
-        public static Boolean Set(String key, String value, int expireSeconds = 86400)
+        public static bool Set(string key, string value, int expireSeconds = 86400)
         {
-            if (cache.ContainsKey(key))
+            var expire = DateTime.Now.AddSeconds(expireSeconds);
+            Cache.AddOrUpdate(key, new CacheData { Expire = expire, Value = value ?? ""}, (k, old) => {
+                old.Value = value ?? "";
+                old.Expire = expire;
+                return old;
+            });
+
+            // 每100次设置操作清理一次，或者缓存大小超过8000时清理
+            if (Cache.Count % 100 == 0 || Cache.Count > 8000)
             {
-                cache[key].Expire = DateTime.Now.AddSeconds(expireSeconds);
-                cache[key].Value = value == null ? "" : value;
-            }
-            else
-            {
-                var data = new CacheData();
-                data.Expire = DateTime.Now.AddSeconds(expireSeconds);
-                data.Value = value == null ? "" : value;
-                cache.Add(key, data);
+                CleanupExpiredAndLimitSize();
             }
             return true;
         }
 
 
         /// <summary>
-        /// 设置缓存内容
+        /// 设置缓存内容（AOT 安全：通过源生成的 JsonTypeInfo&lt;T&gt; 序列化）
         /// </summary>
-        /// <typeparam name="T"></typeparam>
+        /// <typeparam name="T">缓存值类型</typeparam>
         /// <param name="key"></param>
-        /// <param name="obj"></param>
+        /// <param name="obj">要缓存的对象</param>
+        /// <param name="typeInfo">源生成的 JSON 元数据</param>
         /// <param name="expireSeconds"></param>
         /// <returns></returns>
-        public static Boolean Set<T>(String key, T obj, int expireSeconds = 86400)
+        public static bool Set<T>(string key, T obj, JsonTypeInfo<T> typeInfo, int expireSeconds = 86400)
         {
-            if (cache.ContainsKey(key))
+            var expire = DateTime.Now.AddSeconds(expireSeconds);
+            var value = JsonSerializer.Serialize(obj, typeInfo);
+            Cache.AddOrUpdate(key, new CacheData { Expire = expire, Value = value}, (k, old) => {
+                old.Value = value;
+                old.Expire = expire;
+                return old;
+            });
+
+            // 每100次设置操作清理一次，或者缓存大小超过8000时清理
+            if (Cache.Count % 100 == 0 || Cache.Count > 8000)
             {
-                cache[key].Expire = DateTime.Now.AddSeconds(expireSeconds);
-                cache[key].Value = JsonSerializer.Serialize(obj, new JsonSerializerOptions
-                {
-                    Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) //Json序列化的时候对中文进行处理
-                });
-            }
-            else
-            {
-                var data = new CacheData();
-                data.Expire = DateTime.Now.AddSeconds(expireSeconds);
-                data.Value = JsonSerializer.Serialize(obj, new JsonSerializerOptions
-                {
-                    Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) //Json序列化的时候对中文进行处理
-                });
-                cache.Add(key, data);
+                CleanupExpiredAndLimitSize();
             }
             return true;
         }
@@ -98,25 +92,17 @@ namespace Wlniao.Caching
         /// 删除缓存内容
         /// </summary>
         /// <param name="key"></param>
-        public static Boolean Del(String key)
+        public static bool Del(string key)
         {
-            if (cache.ContainsKey(key))
-            {
-                return cache.Remove(key);
-            }
-            else
-            {
-                return false;
-            }
+            return Cache.TryRemove(key, out _);
         }
 
         /// <summary>
         /// 删除缓存内容
         /// </summary>
         /// <param name="keys"></param>
-        public static Boolean RangeDelete(String keys)
+        public static bool RangeDelete(string keys)
         {
-
             if (string.IsNullOrEmpty(keys))
             {
                 return false;
@@ -124,30 +110,28 @@ namespace Wlniao.Caching
             else if (keys.EndsWith('*'))
             {
                 var tmp = keys.TrimEnd('*');
-                foreach (var key in cache.Keys)
-                {
-                    if (key.StartsWith(tmp))
-                    {
-                        return cache.Remove(key);
-                    }
-                }
+                return (from key in Cache.Keys where key.StartsWith(tmp) select Cache.TryRemove(key, out _)).FirstOrDefault();
             }
             else
             {
-                return cache.Remove(keys);
+                return Del(keys);
             }
-            return false;
         }
 
         /// <summary>
         /// 判断是否存在缓存项
         /// </summary>
         /// <param name="key"></param>
-        public static Boolean Exists(String key)
+        public static bool Exists(string key)
         {
-            if (cache.ContainsKey(key) && cache[key].Expire > DateTime.Now)
+            if (!Cache.ContainsKey(key)) return false;
+            if (Cache[key].Expire > DateTime.Now)
             {
                 return true;
+            }
+            else
+            {
+                Del(key);
             }
             return false;
         }
@@ -156,42 +140,110 @@ namespace Wlniao.Caching
         /// 获取一个缓存项
         /// </summary>
         /// <param name="key"></param>
-        public static String Get(String key)
+        public static string Get(string key)
         {
-            if (cache.ContainsKey(key) && cache[key].Expire > DateTime.Now)
+            if(Cache.TryGetValue(key, out var val))
             {
-                return cache[key].Value == null ? "" : cache[key].Value;
+                if (val.Expire > DateTime.Now)
+                {
+                    return val.Value ?? "";
+                }
+                else
+                {
+                    Del(key);
+                }
             }
             return "";
         }
+
         /// <summary>
         /// 获取一个缓存项（允许null）
         /// </summary>
         /// <param name="key"></param>
-        public static String GetAllowNull(String key)
+        public static string GetAllowNull(string key)
         {
-            if (cache.ContainsKey(key) && cache[key].Expire > DateTime.Now)
+            if(Cache.TryGetValue(key, out var val))
             {
-                return cache[key].Value;
+                if (val.Expire > DateTime.Now)
+                {
+                    return val.Value;
+                }
+                else
+                {
+                    Del(key);
+                }
             }
             return null;
         }
+
+
         /// <summary>
-        /// 获取一个缓存项
+        /// 获取一个缓存项（AOT 安全：通过源生成的 JsonTypeInfo&lt;T&gt; 反序列化）
         /// </summary>
-        /// <typeparam name="T"></typeparam>
+        /// <typeparam name="T">缓存值类型</typeparam>
         /// <param name="key"></param>
+        /// <param name="typeInfo">源生成的 JSON 元数据</param>
         /// <returns></returns>
-        public static T Get<T>(String key)
+        public static T Get<T>(string key, JsonTypeInfo<T> typeInfo)
         {
-            if (cache.ContainsKey(key) && cache[key].Expire > DateTime.Now)
+            if(Cache.TryGetValue(key, out var val))
             {
-                return JsonSerializer.Deserialize<T>(cache[key].Value, new JsonSerializerOptions
+                if (val.Expire > DateTime.Now)
                 {
-                    Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) //Json序列化的时候对中文进行处理
-                });
+                    return JsonSerializer.Deserialize(val.Value, typeInfo);
+                }
+                else
+                {
+                    Del(key);
+                }
             }
             return default(T);
+        }
+
+        /// <summary>
+        /// 清理过期项
+        /// </summary>
+        public static void CleanupExpired()
+        {
+            var expiredKeys = Cache.Where(x => x.Value.Expire <= DateTime.Now).Select(x => x.Key).ToList();
+            foreach(var key in expiredKeys)
+            {
+                Del(key);
+            }
+        }
+        
+        /// <summary>
+        /// 清理过期项并限制缓存大小
+        /// </summary>
+        /// <param name="maxCacheSize">最大缓存项数，默认10000</param>
+        public static void CleanupExpiredAndLimitSize(int maxCacheSize = 10000)
+        {
+            // 先清理过期项
+            CleanupExpired();
+            
+            // 如果缓存仍然过大，删除最久未使用的项
+            if (Cache.Count > maxCacheSize)
+            {
+                var sortedKeys = Cache.OrderBy(x => x.Value.Expire) // 按过期时间排序，最早过期的在前
+                                  .Take(Cache.Count - maxCacheSize) // 取出超出数量的部分
+                                  .Select(x => x.Key)
+                                  .ToList();
+                
+                foreach(var key in sortedKeys)
+                {
+                    Del(key);
+                }
+            }
+        }
+        
+        /// <summary>
+        /// 获取缓存统计信息
+        /// </summary>
+        /// <returns>返回缓存总数和过期项数</returns>
+        public static (int totalCount, int expiredCount) GetCacheStats()
+        {
+            var expiredCount = Cache.Count(x => x.Value.Expire <= DateTime.Now);
+            return (Cache.Count, expiredCount);
         }
     }
 }

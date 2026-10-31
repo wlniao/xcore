@@ -1,9 +1,6 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Text;
-using System.Threading;
 using System.Net;
-using System.Net.Sockets;
+
 namespace Wlniao.Net.Dns
 {
     /// <summary>
@@ -39,7 +36,7 @@ namespace Wlniao.Net.Dns
         {
             // IPv4 = byte byte byte byte
 
-            byte[] ip = new byte[rdLength];
+            var ip = new byte[rdLength];
             Array.Copy(reply, offset, ip, 0, rdLength);
             offset += rdLength;
 

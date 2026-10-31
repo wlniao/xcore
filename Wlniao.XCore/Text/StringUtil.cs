@@ -20,7 +20,6 @@
 
 ===============================================================================*/
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -32,7 +31,7 @@ namespace Wlniao.Text
     /// <summary>
     /// 字符串操作工具类
     /// </summary>
-    public class StringUtil
+    public abstract class StringUtil
     {
         private static readonly Regex HtmlReg = new Regex("<[^>]*>");
         /// <summary>
@@ -133,7 +132,7 @@ namespace Wlniao.Text
             }
             if (str.Length > length)
             {
-                return string.Format("{0}...", str.Substring(0, length));
+                return string.Format("{0}...", str[..length]);
             }
             return str;
         }
@@ -174,7 +173,7 @@ namespace Wlniao.Text
         // ReSharper disable once UnusedMember.Global
         public string GetHtmlTitle(string html)
         {
-            Match match = Regex.Match(html, "<title>(.*)</title>");
+            var match = Regex.Match(html, "<title>(.*)</title>");
             if (match.Groups.Count == 2) return match.Groups[1].Value;
             return "(unknown)";
         }
@@ -202,7 +201,7 @@ namespace Wlniao.Text
             {
                 return str;
             }
-            return str[0].ToString().ToUpper() + str.Substring(1);
+            return str[0].ToString().ToUpper() + str[1..];
         }
 
         /// <summary>
@@ -216,7 +215,7 @@ namespace Wlniao.Text
             {
                 return str;
             }
-            return str[0].ToString().ToLower() + str.Substring(1);
+            return str[0].ToString().ToLower() + str[1..];
         }
 
 
@@ -277,10 +276,10 @@ namespace Wlniao.Text
         public static string GetGenericTypeWithArgs(System.Type t)
         {
             //System.Collections.Generic.Dictionary`2[System.Int32,System.String]
-            string[] arr = t.ToString().Split('`');
+            var arr = t.ToString().Split('`');
 
-            string[] arrArgs = arr[1].Split('[');
-            string args = "<" + arrArgs[1].TrimEnd(']') + ">";
+            var arrArgs = arr[1].Split('[');
+            var args = "<" + arrArgs[1].TrimEnd(']') + ">";
 
             return arr[0] + args;
         }
@@ -296,8 +295,8 @@ namespace Wlniao.Text
             {
                 return false;
             }
-            char[] arrChar = str.ToCharArray();
-            foreach (char c in arrChar)
+            var arrChar = str.ToCharArray();
+            foreach (var c in arrChar)
             {
 
                 if ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-".IndexOf(c) < 0)
@@ -305,6 +304,7 @@ namespace Wlniao.Text
             }
             return true;
         }
+        
         /// <summary>
         /// 只能以英文开头，允许英文、数字、短横杠和下划线
         /// </summary>
@@ -321,7 +321,7 @@ namespace Wlniao.Text
             {
                 return false;
             }
-            for (int i = 1; i < arr.Length; i++)
+            for (var i = 1; i < arr.Length; i++)
             {
                 if ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-1234567890".IndexOf(arr[i]) < 0)
                 {
@@ -342,7 +342,7 @@ namespace Wlniao.Text
                 return false;
             }
             var arr = str.ToCharArray();
-            for (int i = 1; i < arr.Length; i++)
+            for (var i = 1; i < arr.Length; i++)
             {
                 if ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-1234567890".IndexOf(arr[i]) < 0)
                 {
@@ -362,8 +362,8 @@ namespace Wlniao.Text
             {
                 return false;
             }
-            var s = (rawString.IndexOf('?') > 0 ? rawString.Substring(0, rawString.IndexOf('?')) : rawString).Split(new[] { "://", "/" }, StringSplitOptions.RemoveEmptyEntries);
-            var temp = rawString.IndexOf("://") > 0 ? (s[0] + "://" + strUtil.Join("/", s.Skip(1).ToArray()) + "/") : (strUtil.Join("/", s) + "/");
+            var s = (rawString.IndexOf('?') > 0 ? rawString[..rawString.IndexOf('?')] : rawString).Split(new[] { "://", "/" }, StringSplitOptions.RemoveEmptyEntries);
+            var temp = rawString.IndexOf("://", StringComparison.Ordinal) > 0 ? (s[0] + "://" + Join("/", s.Skip(1).ToArray()) + "/") : (Join("/", s) + "/");
             return temp.StartsWith(rawString);
         }
         /// <summary>
@@ -375,10 +375,10 @@ namespace Wlniao.Text
         {
             if (IsNullOrEmpty(rawString)) return false;
 
-            char[] arrChar = rawString.ToCharArray();
+            var arrChar = rawString.ToCharArray();
             if (arrChar[0] == '_') return false;
 
-            foreach (char c in arrChar)
+            foreach (var c in arrChar)
             {
                 if ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_1234567890".IndexOf(c) < 0)
                     return false;
@@ -394,8 +394,8 @@ namespace Wlniao.Text
         public static bool IsChineseLetter(string str)
         {
             if (IsNullOrEmpty(str)) return false;
-            char[] arr = str.ToCharArray();
-            for (int i = 0; i < arr.Length; i++)
+            var arr = str.ToCharArray();
+            for (var i = 0; i < arr.Length; i++)
             {
                 if (IsChineseLetter(str, i) == false) return false;
             }
@@ -410,10 +410,10 @@ namespace Wlniao.Text
         {
             if (IsNullOrEmpty(str)) return false;
 
-            char[] arr = str.ToCharArray();
+            var arr = str.ToCharArray();
             if (IsAbcAndChinese(arr[0]) == false) return false;
 
-            for (int i = 0; i < arr.Length; i++)
+            for (var i = 0; i < arr.Length; i++)
             {
                 if ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_1234567890".IndexOf(arr[i]) >= 0) continue;
                 if (IsChineseLetter(str, i) == false) return false;
@@ -436,9 +436,9 @@ namespace Wlniao.Text
         private static bool IsChineseLetter(string input, int index)
         {
 
-            int chineseCharBegin = System.Convert.ToInt32(0x4e00);
-            int chineseCharEnd = System.Convert.ToInt32(0x9fff);
-            int code = System.Char.ConvertToUtf32(input, index);
+            var chineseCharBegin = System.Convert.ToInt32(0x4e00);
+            var chineseCharEnd = System.Convert.ToInt32(0x9fff);
+            var code = char.ConvertToUtf32(input, index);
             return (code >= chineseCharBegin && code <= chineseCharEnd);
         }
 
@@ -450,11 +450,11 @@ namespace Wlniao.Text
         public static bool IsColorValue(string aColor)
         {
             if (IsNullOrEmpty(aColor)) return false;
-            string color = aColor.Trim().TrimStart('#').Trim();
+            var color = aColor.Trim().TrimStart('#').Trim();
             if (color.Length != 3 && color.Length != 6) return false;
 
-            char[] arr = color.ToCharArray();
-            foreach (char c in arr)
+            var arr = color.ToCharArray();
+            foreach (var c in arr)
             {
                 if ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890".IndexOf(c) < 0) return false;
             }
@@ -503,7 +503,6 @@ namespace Wlniao.Text
         /// </summary>
         /// <param name="ip"></param>
         /// <returns></returns>
-        // ReSharper disable once UnusedMember.Global
         public static bool IsIP(string ip)
         {
             return IsIPv4(ip) || IsIPv6(ip);
@@ -513,17 +512,19 @@ namespace Wlniao.Text
         /// </summary>
         /// <param name="ip"></param>
         /// <returns></returns>
-        // ReSharper disable once UnusedMember.Global
         public static bool IsIPv4(string ip)
         {
+            if (string.IsNullOrEmpty(ip))
+            {
+                return false;
+            }
             return Regex.IsMatch(ip, @"^((2[0-4]\d|25[0-5]|[01]?\d\d?)\.){3}(2[0-4]\d|25[0-5]|[01]?\d\d?)$");
         }
         /// <summary>
-        /// 是否为ip
+        /// 是否为IPv6地址
         /// </summary>
         /// <param name="ip"></param>
         /// <returns></returns>
-        // ReSharper disable once UnusedMember.Global
         public static bool IsIPv6(string ip)
         {
             if (string.IsNullOrEmpty(ip)||ip.Split(':').Length > 8)
@@ -531,11 +532,11 @@ namespace Wlniao.Text
                 return false;
             }
             var tmp = ip.ToLower();
-            if (tmp.LastIndexOf("::") > ip.IndexOf("::"))
+            if (tmp.LastIndexOf("::") > ip.IndexOf("::", StringComparison.Ordinal))
             {
                 return false;
             }
-            else if (tmp.IndexOf("::") < 0)
+            else if (tmp.IndexOf("::", StringComparison.Ordinal) < 0)
             {
                 return Regex.IsMatch(tmp.ToLower(), @"^([\da-f]{1,4}:){7}[\da-f]{1,4}$");
             }
@@ -562,6 +563,19 @@ namespace Wlniao.Text
             return Regex.IsMatch(str, @"^\d+$");
         }
         /// <summary>
+        /// 是否电子邮箱
+        /// </summary>
+        /// <param name="str"></param>
+        /// <returns></returns>
+        public static bool IsEmail(string str)
+        {
+            if (string.IsNullOrEmpty(str))
+            {
+                return false;
+            }
+            return Regex.IsMatch(str, @"^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,}$");
+        }
+        /// <summary>
         /// 是否为手机号
         /// </summary>
         /// <param name="str"></param>
@@ -574,6 +588,7 @@ namespace Wlniao.Text
             }
             return str.Length == 11 && IsNumber(str) && str.StartsWith("1");
         }
+        
         /// <summary>
         /// 是否为18位身份证号
         /// </summary>
@@ -589,19 +604,19 @@ namespace Wlniao.Text
             {
                 return false;
             }
-            else if (!strUtil.IsNumber(str.Substring(0, 17)) || !(strUtil.IsNumber(str.Substring(17)) || str.Substring(17).ToUpper() == "X"))
+            else if (!IsNumber(str[..17]) || !(IsNumber(str[17..]) || str[17..].ToUpper() == "X"))
             {
                 return false;
             }
-            else if (cvt.ToInt(str.Substring(6, 4)) < 1900 || cvt.ToInt(str.Substring(6, 4)) > DateTime.Now.Year)
+            else if (Convert.ToInt(str.Substring(6, 4)) < 1900 || Convert.ToInt(str.Substring(6, 4)) > DateTime.Now.Year)
             {
                 return false;
             }
-            else if (cvt.ToInt(str.Substring(10, 2)) == 0 || cvt.ToInt(str.Substring(10, 2)) > 12)
+            else if (Convert.ToInt(str.Substring(10, 2)) == 0 || Convert.ToInt(str.Substring(10, 2)) > 12)
             {
                 return false;
             }
-            else if (cvt.ToInt(str.Substring(12, 2)) == 0 || cvt.ToInt(str.Substring(12, 2)) > 31)
+            else if (Convert.ToInt(str.Substring(12, 2)) == 0 || Convert.ToInt(str.Substring(12, 2)) > 31)
             {
                 return false;
             }
@@ -611,11 +626,11 @@ namespace Wlniao.Text
                 var wi = ("7,9,10,5,8,4,2,1,6,3,7,9,10,5,8,4,2").Split(',');
                 var ai = str.Remove(17).ToCharArray();
                 var sum = 0;
-                for (int i = 0; i < 17; i++)
+                for (var i = 0; i < 17; i++)
                 {
                     sum += int.Parse(wi[i]) * int.Parse(ai[i].ToString());
                 }
-                int y = -1;
+                var y = -1;
                 Math.DivRem(sum, 11, out y);
                 if (arrVarifyCode[y] != str.Substring(17, 1).ToLower())
                 {
@@ -631,7 +646,7 @@ namespace Wlniao.Text
         /// <returns></returns>
         public static bool IsUrlSafeChar(char ch)
         {
-            if ((((ch < 'a') || (ch > 'z')) && ((ch < 'A') || (ch > 'Z'))) && ((ch < '0') || (ch > '9')))
+            if (ch is (< 'a' or > 'z') and (< 'A' or > 'Z') and (< '0' or > '9'))
             {
                 switch (ch)
                 {
@@ -663,17 +678,17 @@ namespace Wlniao.Text
         /// <returns>编码结果</returns>
         public static string UrlEncode(string str, string encoding)
         {
-            var encode = Encoding.UTF8;
+            var encode = Encodings.UTF8;
             if (!string.IsNullOrEmpty(encoding))
             {
-                encode = System.Text.Encoding.GetEncoding(encoding);
+                encode = Encodings.GetEncoding(encoding);
             }
             var bytes = encode.GetBytes(str);
-            int num = 0;
-            int num2 = 0;
-            for (int i = 0; i < bytes.Length; i++)
+            var num = 0;
+            var num2 = 0;
+            for (var i = 0; i < bytes.Length; i++)
             {
-                char ch = (char)bytes[i];
+                var ch = (char)bytes[i];
                 if (ch == ' ')
                 {
                     num++;
@@ -685,12 +700,12 @@ namespace Wlniao.Text
             }
             if (num > 0 || num2 > 0)
             {
-                byte[] buffer = new byte[bytes.Length + (num2 * 2)];
-                int num3 = 0;
-                for (int j = 0; j < bytes.Length; j++)
+                var buffer = new byte[bytes.Length + (num2 * 2)];
+                var num3 = 0;
+                for (var j = 0; j < bytes.Length; j++)
                 {
-                    byte num6 = bytes[j];
-                    char ch2 = (char)num6;
+                    var num6 = bytes[j];
+                    var ch2 = (char)num6;
                     if (IsUrlSafeChar(ch2))
                     {
                         buffer[num3++] = num6;
@@ -702,8 +717,8 @@ namespace Wlniao.Text
                     else
                     {
                         buffer[num3++] = 0x25;
-                        int i1 = (num6 >> 4) & 15;
-                        int i2 = num6 & 15;
+                        var i1 = (num6 >> 4) & 15;
+                        var i2 = num6 & 15;
                         if (i1 >= 10)
                         {
                             buffer[num3++] = (byte)(i1 + 55);
@@ -766,17 +781,17 @@ namespace Wlniao.Text
             {
                 return "";
             }
-            var encode = Encoding.UTF8;
+            var encode = Encodings.UTF8;
             if (!string.IsNullOrEmpty(encoding))
             {
-                encode = Encoding.GetEncoding(encoding);
+                encode = Encodings.GetEncoding(encoding);
             }
-            int length = str.Length;
-            var decoder = new Text.UrlDecoder(length, encode);
+            var length = str.Length;
+            var decoder = new UrlDecoder(length, encode);
 
-            for (int i = 0; i < length; i++)
+            for (var i = 0; i < length; i++)
             {
-                char ch = str[i];
+                var ch = str[i];
                 if (ch == '+')
                 {
                     ch = ' ';
@@ -785,10 +800,10 @@ namespace Wlniao.Text
                 {
                     if ((str[i + 1] == 'u') && (i < (length - 5)))
                     {
-                        int num3 = cvt.HexToInt(str[i + 2]);
-                        int num4 = cvt.HexToInt(str[i + 3]);
-                        int num5 = cvt.HexToInt(str[i + 4]);
-                        int num6 = cvt.HexToInt(str[i + 5]);
+                        var num3 = Convert.HexToInt(str[i + 2]);
+                        var num4 = Convert.HexToInt(str[i + 3]);
+                        var num5 = Convert.HexToInt(str[i + 4]);
+                        var num6 = Convert.HexToInt(str[i + 5]);
                         if (((num3 < 0) || (num4 < 0)) || ((num5 < 0) || (num6 < 0)))
                         {
                             goto Label_out;
@@ -798,11 +813,11 @@ namespace Wlniao.Text
                         decoder.AddChar(ch);
                         continue;
                     }
-                    int num7 = cvt.HexToInt(str[i + 1]);
-                    int num8 = cvt.HexToInt(str[i + 2]);
+                    var num7 = Convert.HexToInt(str[i + 1]);
+                    var num8 = Convert.HexToInt(str[i + 2]);
                     if ((num7 >= 0) && (num8 >= 0))
                     {
-                        byte b = (byte)((num7 << 4) | num8);
+                        var b = (byte)((num7 << 4) | num8);
                         i += 2;
                         decoder.AddByte(b);
                         continue;
@@ -820,8 +835,8 @@ namespace Wlniao.Text
             }
 
             str = decoder.GetString();
-            int num = -1;
-            for (int i = 0; i < str.Length; i++)
+            var num = -1;
+            for (var i = 0; i < str.Length; i++)
             {
                 if (char.IsSurrogate(str[i]))
                 {
@@ -833,10 +848,10 @@ namespace Wlniao.Text
             {
                 return str;
             }
-            char[] chArray = str.ToCharArray();
-            for (int j = num; j < chArray.Length; j++)
+            var chArray = str.ToCharArray();
+            for (var j = num; j < chArray.Length; j++)
             {
-                char c = chArray[j];
+                var c = chArray[j];
                 if (char.IsLowSurrogate(c))
                 {
                     chArray[j] = (char)0xfffd;
@@ -899,8 +914,8 @@ namespace Wlniao.Text
         /// <returns></returns>
         public static string CreateRndStr(int length)
         {
-            string valid = "0123456789";
-            string res = "";
+            var valid = "0123456789";
+            var res = "";
             var rnd = new Random();
             while (0 < length--)
                 res += valid[rnd.Next(valid.Length)];
@@ -914,7 +929,7 @@ namespace Wlniao.Text
         public static string CreateRndStrE(int length)
         {
             const string valid = "0123456789abcdefghijklmnopqrstuvwxyz";
-            string res = "";
+            var res = "";
             var rnd = new Random();
             while (0 < length--)
                 res += valid[rnd.Next(valid.Length)];
@@ -928,11 +943,11 @@ namespace Wlniao.Text
         public static string[] Sort(string[] strS)
         {
             var temp = "";
-            for (int i = 0; i < strS.Length - 1; i++)
+            for (var i = 0; i < strS.Length - 1; i++)
             {
                 //从比i大1的值开始遍历到结束
                 //这里比较的总是比i大的值，因为之前的值已经冒泡完成
-                for (int j = i + 1; j < strS.Length; j++)
+                for (var j = i + 1; j < strS.Length; j++)
                 {
                     //如果前一个值大于后一个值，他们交换位置
                     if (strS[i].ToUpper().CompareTo(strS[j].ToUpper()) > 0)
@@ -963,8 +978,8 @@ namespace Wlniao.Text
         /// <returns></returns>
         public static string Join(string separator, string[] strS)
         {
-            StringBuilder sb = new StringBuilder();
-            foreach (string str in strS)
+            var sb = new StringBuilder();
+            foreach (var str in strS)
             {
                 if (sb.Length > 0)
                 {
@@ -1001,7 +1016,7 @@ namespace Wlniao.Text
         /// </summary>
         /// <param name="html"></param>
         /// <returns></returns>
-        public static string ParseHtml(Object html)
+        public static string ParseHtml(object html)
         {
             if (html == null) return string.Empty;
             return HtmlReg.Replace(html.ToString(), "").Replace(" ", " ");
@@ -1013,7 +1028,7 @@ namespace Wlniao.Text
         /// <param name="html"></param>
         /// <param name="count"></param>
         /// <returns></returns>
-        public static String ParseHtml(Object html, int count)
+        public static string ParseHtml(object html, int count)
         {
             return CutString(ParseHtml(html), count).Replace("　", "");
         }
@@ -1024,13 +1039,13 @@ namespace Wlniao.Text
         /// <param name="html"></param>
         /// <param name="count">需要截取的长度(小于20个字符按20个字符计算)</param>
         /// <returns></returns>
-        public static String CutHtmlAndColse(String html, int count)
+        public static string CutHtmlAndColse(string html, int count)
         {
             if (html == null) return "";
             html = html.Trim();
             if (count <= 0) return "";
             if (count < 20) count = 20;
-            String unclosedHtml = html.Length <= count ? html : html.Trim().Substring(0, count);
+            var unclosedHtml = html.Length <= count ? html : html.Trim()[..count];
             return CloseHtml(unclosedHtml);
         }
 
@@ -1040,22 +1055,22 @@ namespace Wlniao.Text
         /// </summary>
         /// <param name="unClosedHtml"></param>
         /// <returns></returns>
-        public static String CloseHtml(String unClosedHtml)
+        public static string CloseHtml(string unClosedHtml)
         {
             if (unClosedHtml == null) return "";
             var arrTags = new[] { "strong", "b", "i", "u", "em", "font", "span", "label", "pre", "td", "th", "tr", "tbody", "table", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "p", "div" };
 
-            for (int i = 0; i < arrTags.Length; i++)
+            for (var i = 0; i < arrTags.Length; i++)
             {
 
                 var re = new Regex("<" + arrTags[i] + "[^>]*>", RegexOptions.IgnoreCase);
-                int openCount = re.Matches(unClosedHtml).Count;
+                var openCount = re.Matches(unClosedHtml).Count;
                 if (openCount == 0) continue;
 
                 re = new Regex("</" + arrTags[i] + ">", RegexOptions.IgnoreCase);
-                int closeCount = re.Matches(unClosedHtml).Count;
+                var closeCount = re.Matches(unClosedHtml).Count;
 
-                int unClosedCount = openCount - closeCount;
+                var unClosedCount = openCount - closeCount;
 
                 for (var k = 0; k < unClosedCount; k++)
                 {
@@ -1072,7 +1087,7 @@ namespace Wlniao.Text
         /// <param name="srcString"></param>
         /// <param name="separator"></param>
         /// <returns></returns>
-        public static String[] Split(String srcString, String separator)
+        public static string[] Split(string srcString, string separator)
         {
             if (srcString == null) return null;
             if (separator == null) throw new ArgumentNullException();
@@ -1085,7 +1100,7 @@ namespace Wlniao.Text
         /// <param name="rawSql"></param>
         /// <param name="number"></param>
         /// <returns></returns>
-        public static String SqlClean(String rawSql, int number)
+        public static string SqlClean(string rawSql, int number)
         {
             if (IsNullOrEmpty(rawSql)) return rawSql;
             return SubString(rawSql, number).Replace("'", "''");
@@ -1097,10 +1112,10 @@ namespace Wlniao.Text
         /// <param name="str"></param>
         /// <param name="length"></param>
         /// <returns></returns>
-        public static String SubString(String str, int length)
+        public static string SubString(string str, int length)
         {
             if (str == null) return null;
-            if (str.Length > length) return str.Substring(0, length);
+            if (str.Length > length) return str[..length];
             return str;
         }
 
@@ -1109,7 +1124,7 @@ namespace Wlniao.Text
         /// </summary>
         /// <param name="str"></param>
         /// <returns></returns>
-        public static String Text2Html(String str)
+        public static string Text2Html(string str)
         {
             return str.Replace("\n", "<br/>");
         }
@@ -1119,7 +1134,7 @@ namespace Wlniao.Text
         /// </summary>
         /// <param name="str"></param>
         /// <returns></returns>
-        public static String Html2Text(string str)
+        public static string Html2Text(string str)
         {
             return RemoveHtmlTag(HtmlDecode(str).Replace(" ", "").Replace("\n", "").Replace("\t", "").Replace("<br>", "\r\n").Replace("<br/>", "\r\n").Replace("</p><p>", "\r\n")).Trim();
         }
@@ -1129,12 +1144,12 @@ namespace Wlniao.Text
         /// <param name="srcString"></param>
         /// <param name="trimString"></param>
         /// <returns></returns>
-        public static String TrimEnd(String srcString, String trimString)
+        public static string TrimEnd(string srcString, string trimString)
         {
             if (IsNullOrEmpty(trimString)) return srcString;
             if (srcString.EndsWith(trimString) == false) return srcString;
             if (srcString.Equals(trimString)) return "";
-            return srcString.Substring(0, srcString.Length - trimString.Length);
+            return srcString[..^trimString.Length];
         }
 
         /// <summary>
@@ -1143,13 +1158,13 @@ namespace Wlniao.Text
         /// <param name="srcString"></param>
         /// <param name="trimString"></param>
         /// <returns></returns>
-        public static String TrimStart(String srcString, String trimString)
+        public static string TrimStart(string srcString, string trimString)
         {
             if (srcString == null) return null;
             if (trimString == null) return srcString;
-            if (IsNullOrEmpty(srcString)) return String.Empty;
+            if (IsNullOrEmpty(srcString)) return string.Empty;
             if (srcString.StartsWith(trimString) == false) return srcString;
-            return srcString.Substring(trimString.Length);
+            return srcString[trimString.Length..];
         }
 
         /// <summary>
@@ -1157,16 +1172,16 @@ namespace Wlniao.Text
         /// </summary>
         /// <param name="html"></param>
         /// <returns></returns>
-        public static String ResetScript(String html)
+        public static string ResetScript(string html)
         {
 
-            Regex reg = new Regex("<script.*?</script>", RegexOptions.Singleline);
+            var reg = new Regex("<script.*?</script>", RegexOptions.Singleline);
 
-            MatchCollection mlist = reg.Matches(html);
-            StringBuilder sb = new StringBuilder();
+            var mlist = reg.Matches(html);
+            var sb = new StringBuilder();
             sb.Append(reg.Replace(html, ""));
 
-            for (int i = 0; i < mlist.Count; i++)
+            for (var i = 0; i < mlist.Count; i++)
             {
                 sb.Append(mlist[i].Value);
             }
@@ -1179,10 +1194,10 @@ namespace Wlniao.Text
         /// <param name="str"></param>
         /// <param name="count"></param>
         /// <returns></returns>
-        public static List<String> SplitByNum(String str, int count)
+        public static List<string> SplitByNum(string str, int count)
         {
 
-            List<String> list = new List<string>();
+            var list = new List<string>();
 
             if (str == null) return list;
             if (str.Length == 0)
@@ -1197,9 +1212,9 @@ namespace Wlniao.Text
                 return list;
             }
 
-            int k = 0;
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < str.Length; i++)
+            var k = 0;
+            var sb = new StringBuilder();
+            for (var i = 0; i < str.Length; i++)
             {
 
                 if (k == count)
@@ -1224,13 +1239,13 @@ namespace Wlniao.Text
         /// </summary>
         /// <param name="val"></param>
         /// <returns></returns>
-        public static String TrimHtml(String val)
+        public static string TrimHtml(string val)
         {
 
             if (val == null) return null;
             val = val.Trim();
 
-            String text = ParseHtml(val);
+            var text = ParseHtml(val);
             text = TrimHtmlBlank(text);
             if (IsNullOrEmpty(text) && HasNotImg(val) && HasNotFlash(val)) return "";
 
@@ -1238,7 +1253,7 @@ namespace Wlniao.Text
             return val;
         }
 
-        private static String TrimHtmlBlank(String text)
+        private static string TrimHtmlBlank(string text)
         {
 
             if (text == null) return null;
@@ -1257,19 +1272,19 @@ namespace Wlniao.Text
             return text;
         }
 
-        private static Boolean HasNotImg(String val)
+        private static bool HasNotImg(string val)
         {
             if (val.ToLower().IndexOf("<img ", StringComparison.Ordinal) >= 0) return false;
             return true;
         }
 
-        private static Boolean HasNotFlash(String val)
+        private static bool HasNotFlash(string val)
         {
             if (val.ToLower().IndexOf("x-shockwave-flash", StringComparison.Ordinal) >= 0) return false;
             return true;
         }
 
-        private const String HtmlBlank = "&nbsp;";
+        private const string HtmlBlank = "&nbsp;";
 
 
         /// <summary>
@@ -1277,18 +1292,18 @@ namespace Wlniao.Text
         /// </summary>
         /// <param name="rawString"></param>
         /// <returns></returns>
-        public static int GetEndNumber(String rawString)
+        public static int GetEndNumber(string rawString)
         {
             if (IsNullOrEmpty(rawString)) return 0;
-            char[] chArray = rawString.ToCharArray();
-            int startIndex = -1;
-            for (int i = chArray.Length - 1; i >= 0; i--)
+            var chArray = rawString.ToCharArray();
+            var startIndex = -1;
+            for (var i = chArray.Length - 1; i >= 0; i--)
             {
                 if (!char.IsDigit(chArray[i])) break;
                 startIndex = i;
             }
             if (startIndex == -1) return 0;
-            return cvt.ToInt(rawString.Substring(startIndex));
+            return Convert.ToInt(rawString[startIndex..]);
         }
 
         /// <summary>
@@ -1383,7 +1398,7 @@ namespace Wlniao.Text
                 throw new Exception("输入的数字过大，无法转换");
             var strResult = "";
             var strSz = new string[len];
-            for (int i = 0; i < len; i++)
+            for (var i = 0; i < len; i++)
             {
                 strSz[i] = strN.Substring(i, 1);
                 if (!Regex.IsMatch(strSz[i], "^[0-9]$"))
@@ -1396,9 +1411,9 @@ namespace Wlniao.Text
                         ch = false;
                 }
             }
-            for (int i = 0; i < len; i++)
+            for (var i = 0; i < len; i++)
             {
-                int num = len - i;
+                var num = len - i;
                 if (strSz[i] != "0")
                 {
                     strResult += strNum[System.Convert.ToInt32(strSz[i]) - 1];//将阿拉伯数字转换成中文大写数字                    
@@ -1454,7 +1469,7 @@ namespace Wlniao.Text
                 }
             }
             if (type && strResult.IndexOf("一十", StringComparison.Ordinal) == 0)
-                strResult = strResult.Substring(1);
+                strResult = strResult[1..];
             return strResult;
         }
         /// <summary>
@@ -1476,11 +1491,11 @@ namespace Wlniao.Text
         public static string Ellipsis(string s, int l, string endStr)
         {
             s = s.Trim();
-            string temp = s.Substring(0, (s.Length < l + 1) ? s.Length : l + 1);
-            byte[] encodedBytes = Encoding.GetEncoding("ASCII").GetBytes(temp);
-            string outputStr = "";
-            int count = 0;
-            for (int i = 0; i < temp.Length; i++)
+            var temp = s[..((s.Length < l + 1) ? s.Length : l + 1)];
+            var encodedBytes = Encodings.GetEncoding("ASCII").GetBytes(temp);
+            var outputStr = "";
+            var count = 0;
+            for (var i = 0; i < temp.Length; i++)
             {
                 if (encodedBytes[i] == 63)
                     count += 2;
@@ -1529,7 +1544,7 @@ namespace Wlniao.Text
                     holdTags = new[] { "a", "img", "br", "strong", "b", "span", "li" };//保留的 tag 
                 }
                 // <(?!((/?\s?li\b)|(/?\s?ul\b)|(/?\s?a\b)|(/?\s?img\b)|(/?\s?br\b)|(/?\s?span\b)|(/?\s?b\b)))[^>]+> 
-                string regStr = string.Format(@"<(?!((/?\s?{0})))[^>]+>", string.Join(@"\b)|(/?\s?", holdTags));
+                var regStr = string.Format(@"<(?!((/?\s?{0})))[^>]+>", string.Join(@"\b)|(/?\s?", holdTags));
                 var reg = new Regex(regStr, RegexOptions.CultureInvariant | RegexOptions.Multiline | RegexOptions.IgnoreCase);
 
                 return reg.Replace(html, "");
@@ -1552,9 +1567,9 @@ namespace Wlniao.Text
             var isCode = false; //是不是HTML代码
             var isHtml = false; //是不是HTML特殊字符,如&nbsp;
             var pchar = param.ToCharArray();
-            for (int i = 0; i < pchar.Length; i++)
+            for (var i = 0; i < pchar.Length; i++)
             {
-                char temp = pchar[i];
+                var temp = pchar[i];
                 if (temp == '<')
                     isCode = true;
                 else if (temp == '&')
@@ -1568,7 +1583,7 @@ namespace Wlniao.Text
                 if (!isCode && !isHtml)
                 {
                     n = n + 1;
-                    if (Encoding.Unicode.GetBytes(temp + "").Length > 1)
+                    if (Encodings.Unicode.GetBytes(temp + "").Length > 1)
                         n = n + 1;//UNICODE码字符占两个字节 
                 }
                 result.Append(temp);
@@ -1579,7 +1594,7 @@ namespace Wlniao.Text
                 }
             }
             //取出截取字符串中的HTML标记
-            string tempResult = result.ToString().Replace("(>)[^<>]*(<?)", "$1$2");
+            var tempResult = result.ToString().Replace("(>)[^<>]*(<?)", "$1$2");
             //去掉不需要结素标记的HTML标记
             tempResult = tempResult.Replace(@"</?(AREA|BASE|BASEFONT|BODY|BR|COL|COLGROUP|DD|DT|FRAME|HEAD|HR|HTML|IMG|INPUT|ISINDEX|LI|LINK|META|OPTION|P|PARAM|TBODY|TD|TFOOT|TH|THEAD|TR|area|base|basefont|body|br|col|colgroup|dd|dt|frame|head|hr|html|img|input|isindex|li|link|meta|option|p|param|tbody|td|tfoot|th|thead|tr)[^<>]*/?>", "");
             //去掉成对的HTML标记
@@ -1587,13 +1602,13 @@ namespace Wlniao.Text
             //用正则表达式取出标记
             pattern = ("<([a-zA-Z]+)[^<>]*>");
             m = Regex.Matches(tempResult, pattern);
-            var endHtml = new System.Collections.Generic.List<String>();
+            var endHtml = new System.Collections.Generic.List<string>();
             foreach (Match mt in m)
             {
                 endHtml.Add(mt.Result("$1"));
             }
             //补全不成对的HTML标记
-            for (int i = endHtml.Count - 1; i >= 0; i--)
+            for (var i = endHtml.Count - 1; i >= 0; i--)
             {
                 result.Append("</");
                 result.Append(endHtml[i]);
@@ -1613,9 +1628,9 @@ namespace Wlniao.Text
                 return "";
             }
             var encoding = Wlniao.IO.IdentifyEncoding.GetEncodingName(buffer);
-            var asciiBytes = encoding == "UTF-8" ? buffer : System.Text.Encoding.Convert(Encoding.GetEncoding(encoding), Encoding.UTF8, buffer);
+            var asciiBytes = encoding == "UTF-8" ? buffer : System.Text.Encoding.Convert(Encodings.GetEncoding(encoding), Encodings.UTF8, buffer);
             var asciiChars = new char[System.Text.Encoding.UTF8.GetCharCount(asciiBytes, 0, asciiBytes.Length)];
-            Encoding.UTF8.GetChars(asciiBytes, 0, asciiBytes.Length, asciiChars, 0);
+            Encodings.UTF8.GetChars(asciiBytes, 0, asciiBytes.Length, asciiChars, 0);
             if (asciiChars[0] == 65279)
             {
                 return new string(asciiChars.Skip(1).ToArray());
@@ -1639,9 +1654,9 @@ namespace Wlniao.Text
                 return "";
             }
             var encoding = IO.IdentifyEncoding.GetEncodingName(buffer);
-            var asciiBytes = encoding == "UTF-8" ? buffer : System.Text.Encoding.Convert(Encoding.GetEncoding(encoding), Encoding.UTF8, buffer, index, count);
+            var asciiBytes = encoding == "UTF-8" ? buffer : System.Text.Encoding.Convert(Encodings.GetEncoding(encoding), Encodings.UTF8, buffer, index, count);
             var asciiChars = new char[System.Text.Encoding.UTF8.GetCharCount(asciiBytes, 0, asciiBytes.Length)];
-            Encoding.UTF8.GetChars(asciiBytes, 0, asciiBytes.Length, asciiChars, 0);
+            Encodings.UTF8.GetChars(asciiBytes, 0, asciiBytes.Length, asciiChars, 0);
             if (asciiChars[0] == 65279)
             {
                 return new string(asciiChars.Skip(1).ToArray());
@@ -1658,14 +1673,14 @@ namespace Wlniao.Text
         /// <returns>字符</returns>
         public static string GetStringByUnicode(string strUnicode)
         {
-            string dst = "";
-            string[] src = strUnicode.Split(new[] { "\\u" }, Int32.MaxValue, StringSplitOptions.RemoveEmptyEntries);
+            var dst = "";
+            var src = strUnicode.Split(new[] { "\\u" }, int.MaxValue, StringSplitOptions.RemoveEmptyEntries);
             for (var i = 0; i < src.Length; i++)
             {
                 var bytes = new byte[2];
-                bytes[1] = byte.Parse(int.Parse(src[i].Substring(0, 2), NumberStyles.HexNumber).ToString(CultureInfo.InvariantCulture));
+                bytes[1] = byte.Parse(int.Parse(src[i][..2], NumberStyles.HexNumber).ToString(CultureInfo.InvariantCulture));
                 bytes[0] = byte.Parse(int.Parse(src[i].Substring(2, 2), NumberStyles.HexNumber).ToString(CultureInfo.InvariantCulture));
-                dst += Encoding.Unicode.GetString(bytes, 0, bytes.Length);
+                dst += Encodings.Unicode.GetString(bytes, 0, bytes.Length);
             }
             return dst;
         }
@@ -1676,11 +1691,11 @@ namespace Wlniao.Text
         /// <returns>Unicode编码</returns>
         public static string GetUnicodeByString(string strInput)
         {
-            char[] src = strInput.ToCharArray();
-            string dst = "";
-            for (int i = 0; i < src.Length; i++)
+            var src = strInput.ToCharArray();
+            var dst = "";
+            for (var i = 0; i < src.Length; i++)
             {
-                byte[] utext = Encoding.Unicode.GetBytes(src[i].ToString());
+                var utext = Encodings.Unicode.GetBytes(src[i].ToString());
                 dst += @"\u" + utext[1].ToString("x2") + utext[0].ToString("x2");
             }
             return dst;
@@ -1729,7 +1744,7 @@ namespace Wlniao.Text
             var regex = new Regex("^[\u4e00-\u9fa5]$");
             var pyString = "";
             var noWChar = chrstr.ToCharArray();
-            for (int j = 0; j < noWChar.Length; j++)
+            for (var j = 0; j < noWChar.Length; j++)
             {
                 var ch = noWChar[j].ToString();
                 // 中文字符
@@ -1759,9 +1774,9 @@ namespace Wlniao.Text
             if (!string.IsNullOrEmpty(strText))
             {
                 var len = strText.Length;
-                for (int i = 0; i < len; i++)
+                for (var i = 0; i < len; i++)
                 {
-                    myStr += Chs2Pinyin(strText.Substring(i, 1)).Substring(0, 1);
+                    myStr += Chs2Pinyin(strText.Substring(i, 1))[..1];
                 }
             }
             return myStr;
@@ -1776,11 +1791,11 @@ namespace Wlniao.Text
             var myStr = "";
             if (!string.IsNullOrEmpty(strText))
             {
-                int len = strText.Length;
+                var len = strText.Length;
                 myStr = Chs2Pinyin(strText) + " ";
-                for (int i = 0; i < len; i++)
+                for (var i = 0; i < len; i++)
                 {
-                    myStr += Chs2Pinyin(strText.Substring(i, 1)).Substring(0, 1);
+                    myStr += Chs2Pinyin(strText.Substring(i, 1))[..1];
                 }
             }
             return myStr;
@@ -1792,7 +1807,7 @@ namespace Wlniao.Text
         /// <returns></returns>
         public static byte[] GetByteByStr(string strText)
         {
-            return Encoding.UTF8.GetBytes(strText);
+            return Encodings.UTF8.GetBytes(strText);
         }
         /// <summary>
         /// 取字符串中的大写字母
@@ -1801,8 +1816,8 @@ namespace Wlniao.Text
         /// <returns></returns>
         public static string GetOnlyUpper(string src)
         {
-            string temp = "";
-            foreach (char c in src)
+            var temp = "";
+            foreach (var c in src)
             {
                 int t = c;
                 if (t > 65 && t <= 90)
@@ -1821,7 +1836,7 @@ namespace Wlniao.Text
         {
             if (string.IsNullOrEmpty(str))
                 return 0;
-            Regex seperatorReg = new Regex("[,;.!?'，。？：；‘’！“”—……、《》<>{}【】]", RegexOptions.IgnorePatternWhitespace);
+            var seperatorReg = new Regex("[,;.!?'，。？：；‘’！“”—……、《》<>{}【】]", RegexOptions.IgnorePatternWhitespace);
             return seperatorReg.Matches(str).Count;
         }        
         /// <summary>
@@ -1833,9 +1848,9 @@ namespace Wlniao.Text
         {
             try
             {
-                byte[] temp = Encoding.UTF8.GetBytes(str);
-                byte[] temp1 = System.Text.Encoding.Convert(Encoding.UTF8, Encoding.GB2312, temp);
-                string result = Encoding.GB2312.GetString(temp1, 0, temp1.Length);
+                var temp = Encodings.UTF8.GetBytes(str);
+                var temp1 = System.Text.Encoding.Convert(Encodings.UTF8, Encodings.GB2312, temp);
+                var result = Encodings.GB2312.GetString(temp1, 0, temp1.Length);
                 return result;
             }
             catch
@@ -1855,10 +1870,10 @@ namespace Wlniao.Text
         {
             try
             {
-                byte[] unicodeBytes = Encoding.GB2312.GetBytes(str);
-                byte[] asciiBytes = System.Text.Encoding.Convert(Encoding.GB2312, Encoding.UTF8, unicodeBytes);
-                var asciiChars = new char[Encoding.UTF8.GetCharCount(asciiBytes, 0, asciiBytes.Length)];
-                Encoding.UTF8.GetChars(asciiBytes, 0, asciiBytes.Length, asciiChars, 0);
+                var unicodeBytes = Encodings.GB2312.GetBytes(str);
+                var asciiBytes = System.Text.Encoding.Convert(Encodings.GB2312, Encodings.UTF8, unicodeBytes);
+                var asciiChars = new char[Encodings.UTF8.GetCharCount(asciiBytes, 0, asciiBytes.Length)];
+                Encodings.UTF8.GetChars(asciiBytes, 0, asciiBytes.Length, asciiChars, 0);
                 var result = new string(asciiChars);
                 return result;
             }
@@ -1877,10 +1892,10 @@ namespace Wlniao.Text
             if (string.IsNullOrEmpty(unicodeString))
                 return string.Empty;
 
-            string outStr = unicodeString;
+            var outStr = unicodeString;
 
-            Regex re = new Regex("\\\\u[0123456789abcdef]{4}", RegexOptions.IgnoreCase);
-            MatchCollection mc = re.Matches(unicodeString);
+            var re = new Regex("\\\\u[0123456789abcdef]{4}", RegexOptions.IgnoreCase);
+            var mc = re.Matches(unicodeString);
             foreach (Match ma in mc)
             {
                 outStr = outStr.Replace(ma.Value, ConverUnicodeStringToChar(ma.Value).ToString());
@@ -1890,7 +1905,7 @@ namespace Wlniao.Text
 
         private static char ConverUnicodeStringToChar(string str)
         {
-            char outStr = char.MinValue;
+            var outStr = char.MinValue;
             outStr = (char)int.Parse(str.Remove(0, 2), System.Globalization.NumberStyles.HexNumber);
             return outStr;
         }
@@ -1922,7 +1937,7 @@ namespace Wlniao.Text
         public static string HexStringToUTF8(string hexString)
         {
             var bytes = Wlniao.Convert.HexStringToBytes(hexString);
-            return System.Text.UTF8Encoding.UTF8.GetString(bytes);
+            return System.Text.Encoding.UTF8.GetString(bytes);
         }
 
         /// <summary>
@@ -1932,7 +1947,29 @@ namespace Wlniao.Text
         /// <returns>16进制字符串</returns>
         public static string UTF8ToHexString(string utf8String)
         {
-            var bytes = System.Text.UTF8Encoding.UTF8.GetBytes(utf8String);
+            var bytes = System.Text.Encoding.UTF8.GetBytes(utf8String);
+            return Wlniao.Convert.BytesToHexString(bytes);
+        }
+        
+        /// <summary>
+        /// HEX格式转Base64格式
+        /// </summary>
+        /// <param name="hexString"></param>
+        /// <returns></returns>
+        public static string HexStringToBase64(string hexString)
+        {
+            var bytes = Wlniao.Convert.HexStringToBytes(hexString);
+            return System.Convert.ToBase64String(bytes);
+        }
+        
+        /// <summary>
+        /// Base64格式转HEX格式
+        /// </summary>
+        /// <param name="base64"></param>
+        /// <returns></returns>
+        public static string Base64ToHexString(string base64)
+        {
+            var bytes = System.Convert.FromBase64String(base64);
             return Wlniao.Convert.BytesToHexString(bytes);
         }
 
@@ -1942,7 +1979,7 @@ namespace Wlniao.Text
         /// <param name="content">需要检测的内容，如：超G强抗t△干dst△扰敏■■感※◇词 kljb过＆滤jb一■＆№正■№则匹◎←配代crSBtr码（只……支{持^中#^文）</param>
         /// <param name="blackwords">需要检测的关键字，如：(超强|抗干扰|敏感词|过滤|正则匹配|代码|只支持|中文)</param>
         /// <returns>检测到敏感词时，Result.IsValid为false，且Result.Errors为命中关键字列表</returns>
-        public static ApiResult<String> CheckSensitiveWordsZhcn(string content, string blackwords)
+        public static ApiResult<string> CheckSensitiveWordsZhcn(string content, string blackwords)
         {
             return CheckSensitiveWordsZhcn(content, blackwords, 0);
         }
@@ -1953,7 +1990,7 @@ namespace Wlniao.Text
         /// <param name="blackwords">需要检测的关键字，如：(超强|抗干扰|敏感词|过滤|正则匹配|代码|只支持|中文)</param>
         /// <param name="times">最低命中次数</param>
         /// <returns>检测到敏感词时，Result.IsValid为false，且Result.Errors为命中关键字列表</returns>
-        public static ApiResult<String> CheckSensitiveWordsZhcn(string content, string blackwords, int times)
+        public static ApiResult<string> CheckSensitiveWordsZhcn(string content, string blackwords, int times)
         {
             return CheckSensitiveWords(Regex.Replace(content, "[^\u4e00-\u9fa5]", ""), blackwords, times);
         }
@@ -1964,7 +2001,7 @@ namespace Wlniao.Text
         /// <param name="content">需要检测的内容</param>
         /// <param name="blackwords">需要检测的关键字</param>
         /// <returns>检测到敏感词时，Result.IsValid为false，且Result.Errors为命中关键字列表</returns>
-        public static ApiResult<String> CheckSensitiveWords(string content, string blackwords)
+        public static ApiResult<string> CheckSensitiveWords(string content, string blackwords)
         {
             return CheckSensitiveWords(content, blackwords, 0);
         }
@@ -1975,9 +2012,9 @@ namespace Wlniao.Text
         /// <param name="blackwords">需要检测的关键字</param>
         /// <param name="times">最低命中次数</param>
         /// <returns>检测到敏感词时，Result.IsValid为false，且Result.Errors为命中关键字列表</returns>
-        public static ApiResult<String> CheckSensitiveWords(string content, string blackwords, int times)
+        public static ApiResult<string> CheckSensitiveWords(string content, string blackwords, int times)
         {
-            var result = new ApiResult<String>();
+            var result = new ApiResult<string>();
             result.message = "无匹配字符";
             if (!string.IsNullOrEmpty(blackwords))
             {
@@ -2013,7 +2050,7 @@ namespace Wlniao.Text
         /// </summary>
         /// <param name="name"></param>
         /// <returns></returns>
-        public static String CoverName(String name)
+        public static string CoverName(string name)
         {
             if (string.IsNullOrEmpty(name) || name.Length < 2)
             {
@@ -2025,7 +2062,7 @@ namespace Wlniao.Text
             }
             else
             {
-                return name.Substring(0, 1).PadRight(name.Length - 1, '＊') + name.Substring(name.Length - 1, 1);
+                return name[..1].PadRight(name.Length - 1, '＊') + name.Substring(name.Length - 1, 1);
             }
         }
         /// <summary>
@@ -2033,11 +2070,11 @@ namespace Wlniao.Text
         /// </summary>
         /// <param name="mobile"></param>
         /// <returns></returns>
-        public static String CoverMobile(String mobile)
+        public static string CoverMobile(string mobile)
         {
             if (!string.IsNullOrEmpty(mobile) && mobile.Length >= 11)
             {
-                return mobile.Substring(0, 3).PadRight(mobile.Length - 2, '*') + mobile.Substring(mobile.Length - 2, 2);
+                return mobile[..3].PadRight(mobile.Length - 2, '*') + mobile.Substring(mobile.Length - 2, 2);
             }
             return mobile;
         }
@@ -2046,11 +2083,11 @@ namespace Wlniao.Text
         /// </summary>
         /// <param name="certificate"></param>
         /// <returns></returns>
-        public static String CoverCertificate(String certificate)
+        public static string CoverCertificate(string certificate)
         {
             if (!string.IsNullOrEmpty(certificate) && certificate.Length >= 15)
             {
-                return certificate.Substring(0, 6).PadRight(certificate.Length - 4, '*') + certificate.Substring(certificate.Length - 4);
+                return certificate[..6].PadRight(certificate.Length - 4, '*') + certificate[^4..];
             }
             return certificate;
         }
@@ -2085,15 +2122,15 @@ namespace Wlniao.Text
         {
             host = "";
             main = "";
-            foreach (string suffix in beReplacedStrs)
+            foreach (var suffix in beReplacedStrs)
             {
                 if (domain.EndsWith(suffix))
                 {
-                    var tmp = domain.Substring(0, domain.Length - suffix.Length);
-                    main = tmp.Substring(tmp.LastIndexOf('.') + 1) + suffix;
+                    var tmp = domain[..^suffix.Length];
+                    main = tmp[(tmp.LastIndexOf('.') + 1)..] + suffix;
                     if (tmp.LastIndexOf('.') > 0)
                     {
-                        host = tmp.Substring(0, tmp.LastIndexOf('.'));
+                        host = tmp[..tmp.LastIndexOf('.')];
                     }
                     break;
                 }
@@ -2106,14 +2143,14 @@ namespace Wlniao.Text
         /// <returns></returns>
         public static string GetDomainMain(string domain)
         {
-            foreach (string suffix in beReplacedStrs)
+            foreach (var suffix in beReplacedStrs)
             {
                 if (domain.EndsWith(suffix))
                 {
-                    var tmp = domain.Substring(0, domain.Length - suffix.Length);
+                    var tmp = domain[..^suffix.Length];
                     if (tmp.LastIndexOf('.') > 0)
                     {
-                        return tmp.Substring(tmp.LastIndexOf('.') + 1) + suffix;
+                        return tmp[(tmp.LastIndexOf('.') + 1)..] + suffix;
                     }
                     else
                     {
@@ -2130,14 +2167,14 @@ namespace Wlniao.Text
         /// <returns></returns>
         public static string GetDomainHost(string domain)
         {
-            foreach (string suffix in beReplacedStrs)
+            foreach (var suffix in beReplacedStrs)
             {
                 if (domain.EndsWith(suffix))
                 {
-                    var tmp = domain.Substring(0, domain.Length - suffix.Length);
+                    var tmp = domain[..^suffix.Length];
                     if (tmp.LastIndexOf('.') > 0)
                     {
-                        tmp = tmp.Substring(0, tmp.LastIndexOf('.'));
+                        tmp = tmp[..tmp.LastIndexOf('.')];
                         return tmp;
                     }
                 }
@@ -2152,14 +2189,14 @@ namespace Wlniao.Text
         public static string GetDomainMainNoSuffix(string domain)
         {
             var tmp = "";
-            foreach (string suffix in beReplacedStrs)
+            foreach (var suffix in beReplacedStrs)
             {
                 if (domain.EndsWith(suffix))
                 {
-                    tmp = domain.Substring(0, domain.Length - suffix.Length);
+                    tmp = domain[..^suffix.Length];
                     if (tmp.LastIndexOf('.') > 0)
                     {
-                        tmp = tmp.Substring(tmp.LastIndexOf('.') + 1);
+                        tmp = tmp[(tmp.LastIndexOf('.') + 1)..];
                     }
                     break;
                 }
@@ -2189,14 +2226,14 @@ namespace Wlniao.Text
             var kvs = new Dictionary<string, string>();
             if (!string.IsNullOrEmpty(queryString))
             {
-                int count = queryString.Length;
-                for (int i = 0; i < count; i++)
+                var count = queryString.Length;
+                for (var i = 0; i < count; i++)
                 {
-                    int startIndex = i;
-                    int index = -1;
+                    var startIndex = i;
+                    var index = -1;
                     while (i < count)
                     {
-                        char item = queryString[i];
+                        var item = queryString[i];
                         if (item == '=')
                         {
                             if (index < 0)

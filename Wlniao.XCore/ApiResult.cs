@@ -19,10 +19,9 @@
     limitations under the License.
 
 ===============================================================================*/
-using System;
+
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Text;
 using System.Text.Json.Serialization;
 namespace Wlniao
 {
@@ -35,7 +34,7 @@ namespace Wlniao
         /// <summary>
         /// 业务返回数据
         /// </summary>
-        private T _data = default(T);
+        private T _data = default;
 
         /// <summary>
         /// 服务端提示消息
@@ -86,14 +85,8 @@ namespace Wlniao
         /// </summary>
         public T data
         {
-            get
-            {
-                return _data;
-            }
-            set
-            {
-                _data = value;
-            }
+            get => _data;
+            set => _data = value;
         }
 
         /// <summary>
@@ -112,7 +105,7 @@ namespace Wlniao
         /// </summary>
         /// <param name="Message"></param>
         /// <param name="Success"></param>
-        public ApiResult(String Message, Boolean Success = false)
+        public ApiResult(string Message, bool Success = false)
         {
             this.code = "";
             this.node = XCore.WebNode;
@@ -126,7 +119,7 @@ namespace Wlniao
         /// <param name="Code"></param>
         /// <param name="Message"></param>
         /// <param name="Success"></param>
-        public ApiResult(String Node, String Code, String Message, Boolean Success = false)
+        public ApiResult(string Node, string Code, string Message, bool Success = false)
         {
             this.node = Node;
             this.code = Code;

@@ -20,15 +20,11 @@
 
 ===============================================================================*/
 using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Net.Sockets;
-using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.Unicode;
+using System.Text.Json.Serialization.Metadata;
 using Wlniao.IO;
-using Wlniao.Text;
+using Wlniao.Log;
 
 namespace Wlniao.Caching
 {
@@ -37,27 +33,27 @@ namespace Wlniao.Caching
     /// </summary>
     public class FileCache
     {
-        private static string path = null;
+        private static string _path = null;
         /// <summary>
         /// 缓存文件目录
         /// </summary>
-        internal static string CachePath
+        private static string CachePath
         {
             get
             {
-                if (path == null)
+                if (_path == null)
                 {
-                    path = Config.GetSetting("WLN_CACHE_PATH");
-                    if (string.IsNullOrEmpty(path))
+                    _path = Config.GetSetting("WLN_CACHE_PATH");
+                    if (string.IsNullOrEmpty(_path))
                     {
-                        path = IO.PathTool.Map(XCore.StartupRoot, "caches");
+                        _path = IO.PathTool.Map(XCore.StartupRoot, XCore.FrameworkRoot, "caches");
                     }
                 }
-                if (!System.IO.Directory.Exists(path))
+                if (!System.IO.Directory.Exists(_path))
                 {
-                    System.IO.Directory.CreateDirectory(path);
+                    System.IO.Directory.CreateDirectory(_path);
                 }
-                return path;
+                return _path;
             }
         }
 
@@ -66,9 +62,9 @@ namespace Wlniao.Caching
         /// </summary>
         /// <param name="key"></param>
         /// <returns></returns>
-        internal static string GetKeyPath(string key)
+        private static string GetKeyPath(string key)
         {
-            return IO.PathTool.JoinPath(CachePath, key.Replace("\\", "_").Replace("+", "_").Replace(".", "_"));
+            return IO.PathTool.JoinPath(CachePath, key.Replace("\\", "_").Replace(":", "_").Replace("+", "_").Replace(".", "_"));
         }
 
         /// <summary>
@@ -77,37 +73,43 @@ namespace Wlniao.Caching
         /// <param name="key"></param>
         /// <param name="value"></param>
         /// <param name="expireSeconds"></param>
-        public static Boolean Set(String key, String value, int expireSeconds = 86400)
+        public static bool Set(string key, string value, int expireSeconds = 86400)
         {
             try
             {
-                var data = (XCore.NowUnix + expireSeconds) + "#" + value;
-                using (var fs = new FileStream(GetKeyPath(key), FileMode.Create, FileAccess.ReadWrite, FileShare.ReadWrite))
+                var file = GetKeyPath(key);
+                var data = (DateTools.GetUnix() + expireSeconds) + "#" + value;
+                var parent = System.IO.Path.GetDirectoryName(file);
+                if (!System.IO.Directory.Exists(parent))
                 {
-                    var writer = new StreamWriter(fs, Wlniao.Text.Encoding.UTF8);
-                    writer.Write(data);
-                    writer.Flush();
-                    return true;
+                    //创建父级目录
+                    System.IO.Directory.CreateDirectory(parent!);
                 }
+                using var fs = new FileStream(file, FileMode.Create, FileAccess.ReadWrite,FileShare.ReadWrite);
+                var writer = new StreamWriter(fs, Wlniao.Text.Encodings.UTF8);
+                writer.Write(data);
+                writer.Flush();
+                return true;
             }
-            catch { return false; }
+            catch (Exception ex)
+            {
+                Loger.Error($"{ex.Message}{Environment.NewLine}{ex.StackTrace}");
+            }
+            return false;
         }
 
-
         /// <summary>
-        /// 设置缓存内容
+        /// 设置缓存内容（AOT 安全：通过源生成的 JsonTypeInfo&lt;T&gt; 序列化）
         /// </summary>
-        /// <typeparam name="T"></typeparam>
+        /// <typeparam name="T">缓存值类型</typeparam>
         /// <param name="key"></param>
-        /// <param name="obj"></param>
+        /// <param name="obj">要缓存的对象</param>
+        /// <param name="typeInfo">源生成的 JSON 元数据</param>
         /// <param name="expireSeconds"></param>
         /// <returns></returns>
-        public static Boolean Set<T>(String key, T obj, int expireSeconds = 86400)
+        public static bool Set<T>(string key, T obj, JsonTypeInfo<T> typeInfo, int expireSeconds = 86400)
         {
-            return Set(key, JsonSerializer.Serialize(obj, new JsonSerializerOptions
-            {
-                Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) //Json序列化的时候对中文进行处理
-            }), expireSeconds);
+            return Set(key, JsonSerializer.Serialize(obj, typeInfo), expireSeconds);
         }
 
 
@@ -116,7 +118,7 @@ namespace Wlniao.Caching
         /// 删除缓存内容
         /// </summary>
         /// <param name="key"></param>
-        public static Boolean Del(String key)
+        public static bool Del(string key)
         {
             try
             {
@@ -127,7 +129,11 @@ namespace Wlniao.Caching
                 }
                 return true;
             }
-            catch { return false; }
+            catch (Exception ex)
+            {
+                Loger.Error($"{ex.Message}{Environment.NewLine}{ex.StackTrace}");
+            }
+            return false;
         }
 
 
@@ -135,7 +141,7 @@ namespace Wlniao.Caching
         /// 判断是否存在缓存项
         /// </summary>
         /// <param name="key"></param>
-        public static Boolean Exists(String key)
+        public static bool Exists(string key)
         {
             try
             {
@@ -144,14 +150,17 @@ namespace Wlniao.Caching
                 {
                     var text = FileEx.ReadUTF8String(fs);
                     var data = text.Split('#', 2, StringSplitOptions.RemoveEmptyEntries);
-                    if (cvt.ToLong(data[0]) > XCore.NowUnix)
+                    if (Convert.ToLong(data[0]) > DateTools.GetUnix())
                     {
                         return true;
                     }
                     System.IO.File.Delete(fs);
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                Loger.Error($"{ex.Message}{Environment.NewLine}{ex.StackTrace}");
+            }
             return false;
         }
 
@@ -159,7 +168,7 @@ namespace Wlniao.Caching
         /// 获取一个缓存项
         /// </summary>
         /// <param name="key"></param>
-        public static String Get(String key)
+        public static string Get(string key)
         {
             try
             {
@@ -168,33 +177,31 @@ namespace Wlniao.Caching
                 {
                     var text = FileEx.ReadUTF8String(fs);
                     var data = text.Split('#', 2, StringSplitOptions.RemoveEmptyEntries);
-                    if (cvt.ToLong(data[0]) > XCore.NowUnix)
+                    if (Convert.ToLong(data[0]) > DateTools.GetUnix())
                     {
                         return data[1];
                     }
                     System.IO.File.Delete(fs);
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                Loger.Error($"{ex.Message}{Environment.NewLine}{ex.StackTrace}");
+            }
             return null;
         }
+
         /// <summary>
-        /// 获取一个缓存项
+        /// 获取一个缓存项（AOT 安全：通过源生成的 JsonTypeInfo&lt;T&gt; 反序列化）
         /// </summary>
-        /// <typeparam name="T"></typeparam>
+        /// <typeparam name="T">缓存值类型</typeparam>
         /// <param name="key"></param>
+        /// <param name="typeInfo">源生成的 JSON 元数据</param>
         /// <returns></returns>
-        public static T Get<T>(String key)
+        public static T Get<T>(string key, JsonTypeInfo<T> typeInfo)
         {
             var json = Get(key);
-            if (!string.IsNullOrEmpty(json))
-            {
-                return JsonSerializer.Deserialize<T>(json, new JsonSerializerOptions
-                {
-                    Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) //Json序列化的时候对中文进行处理
-                });
-            }
-            return default(T);
+            return string.IsNullOrEmpty(json) ? default : JsonSerializer.Deserialize(json, typeInfo);
         }
     }
 }

@@ -1,6 +1,6 @@
 ﻿using System;
-using System.Text;
 using System.Text.RegularExpressions;
+using Wlniao.Text;
 
 namespace Wlniao
 {
@@ -34,7 +34,7 @@ namespace Wlniao
         /// <returns></returns>
         public static bool IsMobile(this string input)
         {
-            return input != null && strUtil.IsNumber(input) && input.Length == 11 && input.StartsWith("1");
+            return input != null && StringUtil.IsNumber(input) && input.Length == 11 && input.StartsWith("1");
         }
         /// <summary>
         /// 是否为邮箱地址
@@ -54,7 +54,7 @@ namespace Wlniao
         {
             if (string.IsNullOrEmpty(input))
             {
-                return new string[0];
+                return Array.Empty<string>();
             }
             return input.SplitBy(new[] { "," });
         }
@@ -64,11 +64,11 @@ namespace Wlniao
         /// <param name="input"></param>
         /// <param name="separator">用指定字符分割</param>
         /// <returns></returns>
-        public static string[] SplitBy(this string input, params String[] separator)
+        public static string[] SplitBy(this string input, params string[] separator)
         {
             if (string.IsNullOrEmpty(input))
             {
-                return new string[0];
+                return Array.Empty<string>();
             }
             if (separator == null || separator.Length == 0)
             {
@@ -85,7 +85,7 @@ namespace Wlniao
         {
             if (string.IsNullOrEmpty(input))
             {
-                return String.Empty;
+                return string.Empty;
             }
             return Regex.Replace(input, new string(new char[] { (char)65279 }), "");
         }

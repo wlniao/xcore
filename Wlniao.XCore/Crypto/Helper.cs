@@ -1,8 +1,5 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Text;
 using System.Text.RegularExpressions;
-using Org.BouncyCastle.Utilities.Encoders;
 namespace Wlniao.Crypto
 {
     /// <summary>
@@ -60,24 +57,44 @@ namespace Wlniao.Crypto
             return URShift(number, (int)bits);
         }
 
-		/// <summary>
-		/// 对Hex及Base64密钥自动编码
-		/// </summary>
-		/// <param name="data"></param>
-		/// <returns></returns>
-		public static byte[] Decode(string data)
+        /// <summary>
+        /// 对Hex及Base64密钥自动解码
+        /// </summary>
+        /// <param name="data"></param>
+        /// <returns></returns>
+        public static byte[] Decode(string data)
         {
-            return string.IsNullOrEmpty(data) ? null : Regex.IsMatch(data, "^[0-9a-f]+$", RegexOptions.IgnoreCase) ? Hex.Decode(data) : System.Convert.FromBase64String(data);
+            if (string.IsNullOrEmpty(data))
+            {
+                return null;
+            }
+            else if (Regex.IsMatch(data, "^[0-9a-f]+$", RegexOptions.IgnoreCase))
+            {
+                return System.Convert.FromHexString(data);
+            }
+            else if(data.Length % 4 == 0 && Regex.IsMatch(data, "^[A-Za-z0-9+/]+(={0,2})$", RegexOptions.IgnoreCase))
+            {
+                return System.Convert.FromBase64String(data);
+            }
+            else
+            {
+                return null;
+            }
         }
 
-		/// <summary>
-		/// 对Hex及Base64密钥自动编码
+        /// <summary>
+		/// 对字节数组编码为Hex或Base64
 		/// </summary>
-		/// <param name="data"></param>
+        /// <param name="bytes"></param>
+        /// <param name="hex"></param>
 		/// <returns></returns>
-		public static string Encode(byte[] data)
+		public static string Encode(byte[] bytes, bool hex = true)
         {
-            return Hex.ToHexString(data);
+            if (bytes == null || bytes.Length == 0)
+            {
+                return string.Empty;
+            }
+            return hex ? Wlniao.Convert.BytesToHexString(bytes) : System.Convert.ToBase64String(bytes);
         }
     }
 }

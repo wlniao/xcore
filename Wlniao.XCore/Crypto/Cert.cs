@@ -1,13 +1,9 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using Org.BouncyCastle.Crypto;
-using Org.BouncyCastle.Crypto.Parameters;
-using Org.BouncyCastle.OpenSsl;
-using Org.BouncyCastle.Pkcs;
-using Org.BouncyCastle.Security;
+using System.Text;
 
 namespace Wlniao.Crypto
 {
@@ -26,25 +22,34 @@ namespace Wlniao.Crypto
         /// <returns></returns>
         public static X509Certificate2 CrtToPfx(string crtfile, string keyfile, string outfile = null, string password = null)
         {
-            var cert = X509Certificate2.CreateFromPemFile(crtfile, keyfile);
-            var data = cert.Export(X509ContentType.Pfx, password);
-            //if (string.IsNullOrEmpty(password))
-            //{
-            //    data = cert.Export(X509ContentType.Pfx);
-            //}
-            //else
-            //{
-            //    data = cert.Export(X509ContentType.Pfx, password);
-            //}
-            if(!string.IsNullOrEmpty(outfile))
+            X509Certificate2 cert = null;
+            try
             {
-                System.IO.File.WriteAllBytes(outfile, data);
+                cert = X509Certificate2.CreateFromPemFile(crtfile, keyfile);
+                var data = cert.Export(X509ContentType.Pfx, password);
+                if(!string.IsNullOrEmpty(outfile))
+                {
+                    System.IO.File.WriteAllBytes(outfile, data);
+                }
+                if (!string.IsNullOrEmpty(password))
+                {
+                    data = cert.Export(X509ContentType.Pfx);
+                }
+#if NET10_0_OR_GREATER
+                // .NET 10+ 新写法（无警告、AOT 兼容）
+                return X509CertificateLoader.LoadCertificate(data);
+#else
+                // .NET 8 及更早旧写法
+                return new X509Certificate2(data);
+#endif
             }
-            if (!string.IsNullOrEmpty(password))
+            finally
             {
-                data = cert.Export(X509ContentType.Pfx);
+                if (cert != null)
+                {
+                    cert.Dispose();
+                }
             }
-            return new X509Certificate2(data);
         }
         /// <summary>
         /// Private Key Convert Pkcs1->Pkcs8
@@ -54,15 +59,9 @@ namespace Wlniao.Crypto
         public static string PrivateKeyPkcs1ToPkcs8(string privateKey)
         {
             privateKey = Pkcs1PrivateKeyFormat(privateKey);
-            PemReader pr = new PemReader(new StringReader(privateKey));
-            AsymmetricCipherKeyPair? kp = pr.ReadObject() as AsymmetricCipherKeyPair;
-            StringWriter sw = new StringWriter();
-            PemWriter pWrt = new PemWriter(sw);
-            Pkcs8Generator pkcs8 = new Pkcs8Generator(kp.Private);
-            pWrt.WriteObject(pkcs8);
-            pWrt.Writer.Close();
-            string result = sw.ToString();
-            return result;
+            using var rsa = RSA.Create();
+            rsa.ImportFromPem(privateKey);
+            return ToPem("PRIVATE KEY", rsa.ExportPkcs8PrivateKey());
         }
         /// <summary>
         /// Private Key Convert Pkcs8->Pkcs1
@@ -72,15 +71,28 @@ namespace Wlniao.Crypto
         public static string PrivateKeyPkcs8ToPkcs1(string privateKey)
         {
             privateKey = Pkcs8PrivateKeyFormat(privateKey);
-            PemReader pr = new PemReader(new StringReader(privateKey));
-            RsaPrivateCrtKeyParameters? kp = pr.ReadObject() as RsaPrivateCrtKeyParameters;
-            var keyParameter = PrivateKeyFactory.CreateKey(PrivateKeyInfoFactory.CreatePrivateKeyInfo(kp));
-            StringWriter sw = new StringWriter();
-            PemWriter pWrt = new PemWriter(sw);
-            pWrt.WriteObject(keyParameter);
-            pWrt.Writer.Close();
-            string result = sw.ToString();
-            return result;
+            using var rsa = RSA.Create();
+            rsa.ImportFromPem(privateKey);
+            return ToPem("RSA PRIVATE KEY", rsa.ExportRSAPrivateKey());
+        }
+
+        /// <summary>
+        /// 把 DER 字节封装成 PEM 文本：Base64 每 64 字符换行，头尾带 BEGIN/END 标记。
+        /// </summary>
+        /// <param name="label">标记名，如 PRIVATE KEY / RSA PRIVATE KEY</param>
+        /// <param name="der">DER 字节</param>
+        /// <returns>PEM 文本</returns>
+        private static string ToPem(string label, byte[] der)
+        {
+            var base64 = System.Convert.ToBase64String(der);
+            var builder = new StringBuilder(base64.Length + base64.Length / 64 * 2 + 64);
+            builder.Append("-----BEGIN ").Append(label).Append("-----").Append(Environment.NewLine);
+            for (var i = 0; i < base64.Length; i += 64)
+            {
+                builder.Append(base64, i, Math.Min(64, base64.Length - i)).Append(Environment.NewLine);
+            }
+            builder.Append("-----END ").Append(label).Append("-----").Append(Environment.NewLine);
+            return builder.ToString();
         }
         /// <summary>
         /// Format Pkcs1 format private key
@@ -95,10 +107,9 @@ namespace Wlniao.Crypto
                 return str;
             }
 
-            List<string> res = new List<string>();
-            res.Add("-----BEGIN RSA PRIVATE KEY-----");
+            var res = new List<string> { "-----BEGIN RSA PRIVATE KEY-----" };
 
-            int pos = 0;
+            var pos = 0;
 
             while (pos < str.Length)
             {
@@ -138,10 +149,9 @@ namespace Wlniao.Crypto
             {
                 return str;
             }
-            List<string> res = new List<string>();
-            res.Add("-----BEGIN PRIVATE KEY-----");
+            var res = new List<string> { "-----BEGIN PRIVATE KEY-----" };
 
-            int pos = 0;
+            var pos = 0;
 
             while (pos < str.Length)
             {
@@ -179,10 +189,10 @@ namespace Wlniao.Crypto
         /// <returns></returns>
         public static byte[] GetBytesFromPemFile(string pemString, string headerPEM)
         {
-            string header = String.Format("-----BEGIN {0}-----", headerPEM);
-            string footer = String.Format("-----END {0}-----", headerPEM);
-            int start = pemString.IndexOf(header, StringComparison.Ordinal) + header.Length;
-            int end = pemString.IndexOf(footer, start, StringComparison.Ordinal) - start;
+            var header = $"-----BEGIN {headerPEM}-----";
+            var footer = $"-----END {headerPEM}-----";
+            var start = pemString.IndexOf(header, StringComparison.Ordinal) + header.Length;
+            var end = pemString.IndexOf(footer, start, StringComparison.Ordinal) - start;
             if (start < 0 || end < 0)
             {
                 return null;
@@ -200,12 +210,20 @@ namespace Wlniao.Crypto
             {
                 privateKey = PrivateKeyPkcs8ToPkcs1(privateKey);
             }
-            RSACryptoServiceProvider rsa = new RSACryptoServiceProvider();
-            byte[] Buffer = GetBytesFromPemFile(privateKey, "RSA PRIVATE KEY");
-            System.Security.Cryptography.RSAParameters rsaParam = rsa.ExportParameters(false);
-            rsaParam.Modulus = Buffer;
-            rsa.ImportParameters(rsaParam);
-            return rsa;
+            var rsa = new RSACryptoServiceProvider();
+            try
+            {
+                var buffer = GetBytesFromPemFile(privateKey, "RSA PRIVATE KEY");
+                var rsaParam = rsa.ExportParameters(false);
+                rsaParam.Modulus = buffer;
+                rsa.ImportParameters(rsaParam);
+                return rsa;
+            }
+            catch
+            {
+                rsa.Dispose();
+                throw;
+            }
         }
     }
 }

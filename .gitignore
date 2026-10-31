@@ -4,9 +4,13 @@
 
 *.log
 *.user
-xcore.dev.config
-/.vs
-/*/.vscode
-/*/bin
-/*/obj
-/*/Properties
+*.dev.config
+*.DotSettings
+*.DotSettings.user
+**.vs
+**.idea
+**.vscode
+**/bin
+**/obj
+**/Properties
+**/xcore/xcore.config

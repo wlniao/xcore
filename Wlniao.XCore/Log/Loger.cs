@@ -1,7 +1,8 @@
 /*==============================================================================
-    ÎÄ¼şÃû³Æ£ºLoger.cs
-    ÊÊÓÃ»·¾³£ºCoreCLR 5.0,.NET Framework 2.0/4.0/5.0
-    ¹¦ÄÜÃèÊö£ºÍ¨ÓÃÈÕÖ¾Êä³ö¹¤¾ßÀà
+    æ–‡ä»¶åç§°ï¼šLoger.cs
+    é€‚ç”¨ç¯å¢ƒï¼šCoreCLR 5.0,.NET Framework 2.0/4.0/5.0
+    åŠŸèƒ½æè¿°ï¼šæ—¥å¿—è¾“å‡ºå·¥å…·ï¼Œæ”¯æŒæ§åˆ¶å°å’Œæ–‡ä»¶æ—¥å¿—è¾“å‡º
+    æ—¥å¿—çº§åˆ«ï¼šInformation,Warning,Error,Debug,Trace
 ================================================================================
  
     Copyright 2015 XieChaoyi
@@ -19,200 +20,210 @@
     limitations under the License.
 
 ===============================================================================*/
-using Microsoft.VisualBasic;
+
 using System;
+using Wlniao.Text;
+
 namespace Wlniao.Log
 {
     /// <summary>
-    /// Í¨ÓÃÈÕÖ¾Êä³ö¹¤¾ßÀà
+    /// æ—¥å¿—è¾“å‡ºå·¥å…·
     /// </summary>
     public class Loger
     {
         /// <summary>
-        /// µ±Ç°ÈÕÖ¾Êä³öµÈ¼¶£¬NoneÎªÎ´Éè¶¨£¬»á¸ù¾İÅäÖÃÎÄ¼ş½øĞĞ³õÊ¼»¯
+        /// ä¸ºNoneæ—¶è¡¨ç¤ºæœªåˆå§‹åŒ–ï¼Œå°†åœ¨åˆå§‹åŒ–åå¯ç”¨
         /// </summary>
         internal static LogLevel logLevel = LogLevel.None;
         /// <summary>
-        /// µ±Ç°ÈÕÖ¾Êä³ö¹¤¾ß
+        /// 
         /// </summary>
-        private static ILogProvider logProvider = null;
+        private static ILogProvider _logProvider = null;
         /// <summary>
-        /// ÎÄ¼şÈÕÖ¾Êä³ö¹¤¾ß
+        /// 
         /// </summary>
-		private static ILogProvider fileProvider = new FileLoger(LogLevel);
+		private static ILogProvider _fileProvider = new FileLoger(LogLevel);
+        /// <summary>
+        /// 
+        /// </summary>
+        private static string _logLocal = null;
 
         /// <summary>
-        /// ÊÇ·ñÊä³öÔ­Ê¼ÈÕÖ¾
-        /// </summary>
-        public static string apiOrigin = null;
-        /// <summary>
-        /// ÊÇ·ñ¼ÇÂ¼Ô­Ê¼ÈÕÖ¾£¨APIÇëÇóÓÃ£©
-        /// </summary>
-        internal static bool ApiOrigin
-        {
-            get
-            {
-                if (string.IsNullOrEmpty(apiOrigin))
-                {
-                    apiOrigin = Config.GetConfigs("WLN_LOG_ORIGIN").ToLower();
-                    if (string.IsNullOrEmpty(apiOrigin))
-                    {
-                        apiOrigin = "true";
-                    }
-                }
-                return apiOrigin != "false";
-            }
-        }
-
-        /// <summary>
-        /// µ±Ç°ÈÕÖ¾Êä³öµÈ¼¶
+        /// å½“å‰æ—¥å¿—è¾“å‡ºçº§åˆ«
         /// </summary>
         public static LogLevel LogLevel
         {
             get
             {
-                if (logLevel == LogLevel.None)
+                if (logLevel != LogLevel.None)
                 {
-                    var level = Config.GetConfigs("WLN_LOG_LEVEL").ToLower();
-                    if (level == "info")
-                    {
+                    return logLevel;
+                }
+                var level = Config.GetConfigs("WLN_LOG_LEVEL").ToLower();
+                switch (level)
+                {
+                    case "info":
                         logLevel = LogLevel.Information;
-                    }
-                    else if (level == "warn")
-                    {
+                        break;
+                    case "warn":
                         logLevel = LogLevel.Warning;
-                    }
-                    else if (level == "fatal")
-                    {
+                        break;
+                    case "fatal":
                         logLevel = LogLevel.Critical;
-                    }
-                    else if (!Enum.TryParse<LogLevel>(strUtil.GetTitleCase(level), out logLevel))
+                        break;
+                    default:
                     {
-                        logLevel = LogLevel.Information;
+                        if (!Enum.TryParse<LogLevel>(StringUtil.GetTitleCase(level), out logLevel))
+                        {
+                            logLevel = LogLevel.Information;
+                        }
+
+                        break;
                     }
                 }
                 return logLevel;
             }
         }
+
         /// <summary>
-        /// µ±Ç°ÈÕÖ¾Êä³ö¹¤¾ß
+        /// å½“å‰æ—¥å¿—è¾“å‡ºæä¾›ç¨‹åº
         /// </summary>
         /// <returns></returns>
         public static ILogProvider LogProvider
         {
             get
             {
-                if (logProvider == null)
+                if (_logProvider != null)
                 {
-                    var type = Config.GetConfigs("WLN_LOG_TYPE").ToLower();
-                    var server = Config.GetConfigs("WLN_LOG_SERVER").ToLower();
-                    if (type == "loki" || (string.IsNullOrEmpty(type) && !string.IsNullOrEmpty(server)))
-                    {
-                        logProvider = new LokiLoger(LogLevel, server);
-                    }
-                    else if (type == "file")
-                    {
-                        logProvider = new FileLoger(LogLevel);
-                    }
-                    else
-                    {
-                        logProvider = new ConsoleLoger(LogLevel);
-                    }
+                    return _logProvider;
                 }
-                return logProvider;
+                var type = Config.GetConfigs("WLN_LOG_TYPE").ToLower();
+                var server = Config.GetConfigs("WLN_LOG_SERVER").ToLower();
+                if (type == "loki" || (string.IsNullOrEmpty(type) && !string.IsNullOrEmpty(server)))
+                {
+                    _logProvider = new LokiLoger(LogLevel, server);
+                }
+                else if (type == "file")
+                {
+                    _logProvider = new FileLoger(LogLevel);
+                }
+                else
+                {
+                    _logProvider = new ConsoleLoger(LogLevel);
+                }
+                return _logProvider;
+            }
+        }
+        
+        /// <summary>
+        /// æ˜¯å¦å…è®¸è¾“å‡ºDebugæ—¥å¿—
+        /// </summary>
+        public static bool AllowDebug = true;
+        /// <summary>
+        /// æœ¬åœ°æ—¥å¿—è¾“å‡ºè·¯å¾„
+        /// </summary>
+        public static string LogLocal
+        {
+            get
+            {
+                if (!string.IsNullOrEmpty(_logLocal))
+                {
+                    return _logLocal;
+                }
+                _logLocal = Config.GetConfigs("WLN_LOG_LOCAL").ToLower();
+                if (string.IsNullOrEmpty(_logLocal))
+                {
+                    _logLocal = "console";
+                }
+                return _logLocal;
             }
         }
 
         /// <summary>
-        /// ÉèÖÃÈÕÖ¾Ìá¹©¹¤¾ß
+        /// è®¾ç½®æ—¥å¿—å“åº”ç¨‹åº
         /// </summary>
         /// <param name="provider"></param>
         public static void SetLogger(ILogProvider provider)
         {
-            logProvider = provider;
+            _logProvider = provider;
         }
+
         /// <summary>
-        /// Ö±½ÓÔÚ¿ØÖÆÌ¨´òÓ¡ÄÚÈİ
+        /// è¾“å‡ºæ—¥å¿—åˆ°æ§åˆ¶å°
         /// </summary>
         /// <param name="message"></param>
         /// <param name="color"></param>
-        public static void Console(String message, ConsoleColor color = ConsoleColor.White)
+        public static void Console(string message, ConsoleColor color = ConsoleColor.White)
         {
             System.Console.ForegroundColor = color;
             System.Console.WriteLine(message);
             System.Console.ForegroundColor = ConsoleColor.White;
         }
+
         /// <summary>
-        /// Ö±½ÓÔÚÎÄ¼ş¼°¿ØÖÆÌ¨ÖĞÊä³öÈÕÖ¾
+        /// Ö±è¾“å‡ºæ—¥å¿—åˆ°æ—¥å¿—æ–‡ä»¶
         /// </summary>
         /// <param name="topic"></param>
         /// <param name="message"></param>
         /// <param name="color"></param>
-        public static void File(String topic, String message, ConsoleColor color = ConsoleColor.White)
+        public static void File(string topic, string message, ConsoleColor color = ConsoleColor.White)
         {
-            fileProvider.Topic(topic, message, LogLevel.Information);
+            _fileProvider.Topic(topic, message, LogLevel.Information);
         }
+
         /// <summary>
-        /// Êä³öDebug¼¶±ğµÄÈÕÖ¾
+        /// è¾“å‡ºå¼€å‘è°ƒè¯•æ—¥å¿—
         /// </summary>
         /// <param name="message"></param>
-        public static void Debug(String message)
+        public static void Debug(string message)
         {
-            LogProvider.Debug(message);
+            if (AllowDebug)
+            {
+                LogProvider.Debug(message);
+            }
         }
         /// <summary>
-        /// Êä³öInfo¼¶±ğµÄÈÕÖ¾
+        /// è¾“å‡ºæ™®é€šä¿¡æ¯æ—¥å¿—
         /// </summary>
         /// <param name="message"></param>
-        public static void Info(String message)
+        public static void Info(string message)
         {
             LogProvider.Info(message);
         }
         /// <summary>
-        /// Êä³öWarn¼¶±ğµÄÈÕÖ¾
+        /// è¾“å‡ºç³»ç»Ÿè­¦å‘Šæ—¥å¿—
         /// </summary>
         /// <param name="message"></param>
-        public static void Warn(String message)
+        public static void Warn(string message)
         {
             LogProvider.Warn(message);
         }
         /// <summary>
-        /// Êä³öError¼¶±ğµÄÈÕÖ¾
+        /// è¾“å‡ºç³»ç»Ÿé”™è¯¯æ—¥å¿—
         /// </summary>
         /// <param name="message"></param>
-        public static void Error(String message)
+        public static void Error(string message)
         {
             LogProvider.Error(message);
         }
         /// <summary>
-        /// Êä³öFatal¼¶±ğµÄÈÕÖ¾
+        /// ç³»ç»Ÿå´©æºƒæ—¥å¿—è¾“å‡º
         /// </summary>
         /// <param name="message"></param>
-        public static void Fatal(String message)
+        public static void Fatal(string message)
         {
             LogProvider.Fatal(message);
         }
         /// <summary>
-        /// Êä³ö×Ô¶¨ÒåÖ÷ÌâµÄÈÕÖ¾
+        /// æŒ‰ä¸»é¢˜è¾“å‡ºæ—¥å¿—
         /// </summary>
         /// <param name="topic"></param>
         /// <param name="message"></param>
         /// <param name="logLevel"></param>
-        public static void Topic(String topic, String message, LogLevel logLevel = LogLevel.None)
+        /// <param name="consoleLocal"></param>
+        public static void Topic(string topic, string message, LogLevel logLevel = LogLevel.Information, bool consoleLocal = true)
         {
-            LogProvider.Topic(topic, message, logLevel);
-        }
-        /// <summary>
-        /// ¼ÇÂ¼½Ó¿ÚÔ­Ê¼ÈÕÖ¾£¬WLN_LOG_ORIGIN ²ÎÊı¿ØÖÆÊÇ·ñÊä³ö
-        /// </summary>
-        /// <param name="topic"></param>
-        /// <param name="message"></param>
-        public static void Origin(String topic, String message)
-        {
-            if (Loger.ApiOrigin)
-            {
-                LogProvider.Topic(topic, message, LogLevel.Debug);
-            }
+            LogProvider.Topic(topic, message, logLevel, consoleLocal);
         }
 
     }

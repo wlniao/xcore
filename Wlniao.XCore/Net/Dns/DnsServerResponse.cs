@@ -1,7 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 
 namespace Wlniao.Net.Dns
 {
@@ -141,7 +139,7 @@ namespace Wlniao.Net.Dns
             }
 
             // Sort MX records by preference.
-            DnsRecord_MX[] retVal = mx.ToArray();
+            var retVal = mx.ToArray();
             Array.Sort(retVal);
 
             return retVal;

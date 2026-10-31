@@ -19,8 +19,10 @@
     limitations under the License.
 
 ===============================================================================*/
-using System;
+
 using System.IO;
+using Wlniao.Log;
+
 namespace Wlniao.IO
 {
     /// <summary>
@@ -36,13 +38,13 @@ namespace Wlniao.IO
         /// </summary>
         /// <param name="absolutePath">要判断的 <see cref="System.String"/> 文件路径</param>
         /// <returns>返回编码类型("GB2312", "GBK", "HZ", "Big5", "CNS 11643", "ISO 2022CN", "UTF-8", "Unicode", "ASCII", "OTHER")</returns>
-        public static string GetEncodingName(String absolutePath)
+        public static string GetEncodingName(string absolutePath)
         {
             try
             {
-                if (File.Exists(absolutePath))
+                if (FileEx.Exists(absolutePath))
                 {
-                    using (FileStream fs = new FileStream(absolutePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    using (var fs = new FileStream(absolutePath, FileMode.Open, FileAccess.Read, FileShare.Read))
                     {
                         if (fs.CanRead && fs.Length > 0)
                         {
@@ -53,7 +55,10 @@ namespace Wlniao.IO
                     }
                 }
             }
-            catch { }
+            catch (System.Exception ex)
+            {
+                Loger.Error($"文件编码检测异常: {ex.Message}, 堆栈: {ex.StackTrace}");
+            }
             return "";
         }
 
@@ -64,7 +69,7 @@ namespace Wlniao.IO
         /// <returns>返回编码类型("GB2312", "GBK", "HZ", "Big5", "CNS 11643", "ISO 2022CN", "UTF-8", "Unicode", "ASCII", "OTHER")</returns>
         public static string GetEncodingName(byte[] buffer)
         {
-            return GetEncodingName(cvt.ToSByteArray(buffer));
+            return GetEncodingName(Convert.ToSByteArray(buffer));
         }
 
         /// <summary>
@@ -75,10 +80,10 @@ namespace Wlniao.IO
         public static string GetEncodingName(sbyte[] buffer)
         {
             int i;
-            int[][] GBFreq = new int[94][];
-            int[][] GBKFreq = new int[126][];
-            int[][] Big5Freq = new int[94][];
-            int[][] EUC_TWFreq = new int[94][];
+            var GBFreq = new int[94][];
+            var GBKFreq = new int[126][];
+            var Big5Freq = new int[94][];
+            var EUC_TWFreq = new int[94][];
             if (GBFreq[0] == null)
             {
                 for (i = 0; i < 94; i++)
@@ -1710,7 +1715,7 @@ namespace Wlniao.IO
                 else
                 {
                     dbchars++;
-                    if ((sbyte)cvt.Identity(0xA1) <= rawtext[i] && rawtext[i] <= (sbyte)cvt.Identity(0xF7) && (sbyte)cvt.Identity(0xA1) <= rawtext[i + 1] && rawtext[i + 1] <= (sbyte)cvt.Identity(0xFE))
+                    if ((sbyte)Convert.Identity(0xA1) <= rawtext[i] && rawtext[i] <= (sbyte)Convert.Identity(0xF7) && (sbyte)Convert.Identity(0xA1) <= rawtext[i + 1] && rawtext[i + 1] <= (sbyte)Convert.Identity(0xFE))
                     {
                         gbchars++;
                         totalfreq += 500;
@@ -1764,7 +1769,7 @@ namespace Wlniao.IO
                 else
                 {
                     dbchars++;
-                    if ((sbyte)cvt.Identity(0xA1) <= rawtext[i] && rawtext[i] <= (sbyte)cvt.Identity(0xF7) && (sbyte)cvt.Identity(0xA1) <= rawtext[i + 1] && rawtext[i + 1] <= (sbyte)cvt.Identity(0xFE))
+                    if ((sbyte)Convert.Identity(0xA1) <= rawtext[i] && rawtext[i] <= (sbyte)Convert.Identity(0xF7) && (sbyte)Convert.Identity(0xA1) <= rawtext[i + 1] && rawtext[i + 1] <= (sbyte)Convert.Identity(0xFE))
                     {
                         gbchars++;
                         totalfreq += 500;
@@ -1781,7 +1786,7 @@ namespace Wlniao.IO
                             gbfreq += 200;
                         }
                     }
-                    else if ((sbyte)cvt.Identity(0x81) <= rawtext[i] && rawtext[i] <= (sbyte)cvt.Identity(0xFE) && (((sbyte)cvt.Identity(0x80) <= rawtext[i + 1] && rawtext[i + 1] <= (sbyte)cvt.Identity(0xFE)) || ((sbyte)0x40 <= rawtext[i + 1] && rawtext[i + 1] <= (sbyte)0x7E)))
+                    else if ((sbyte)Convert.Identity(0x81) <= rawtext[i] && rawtext[i] <= (sbyte)Convert.Identity(0xFE) && (((sbyte)Convert.Identity(0x80) <= rawtext[i + 1] && rawtext[i + 1] <= (sbyte)Convert.Identity(0xFE)) || ((sbyte)0x40 <= rawtext[i + 1] && rawtext[i + 1] <= (sbyte)0x7E)))
                     {
                         gbchars++;
                         totalfreq += 500;
@@ -1898,24 +1903,13 @@ namespace Wlniao.IO
                 }
             }
 
-
-            if (hzstart > 4)
+            rangeval = hzstart switch
             {
-                rangeval = 50;
-            }
-            else if (hzstart > 1)
-            {
-                rangeval = 41;
-            }
-            else if (hzstart > 0)
-            {
-                // Only 39 in case the sequence happened to occur
-                rangeval = 39; // in otherwise non-Hz text
-            }
-            else
-            {
-                rangeval = 0;
-            }
+                > 4 => 50,
+                > 1 => 41,
+                > 0 => 39,
+                _ => 0
+            };
             freqval = 50 * ((float)hzfreq / (float)totalfreq);
 
 
@@ -1944,7 +1938,7 @@ namespace Wlniao.IO
                 if (rawtext[i] < 0)
                 {
                     dbchars++;
-                    if ((sbyte)cvt.Identity(0xA1) <= rawtext[i] && rawtext[i] <= (sbyte)cvt.Identity(0xF9) && (((sbyte)0x40 <= rawtext[i + 1] && rawtext[i + 1] <= (sbyte)0x7E) || ((sbyte)cvt.Identity(0xA1) <= rawtext[i + 1] && rawtext[i + 1] <= (sbyte)cvt.Identity(0xFE))))
+                    if ((sbyte)Convert.Identity(0xA1) <= rawtext[i] && rawtext[i] <= (sbyte)Convert.Identity(0xF9) && (((sbyte)0x40 <= rawtext[i + 1] && rawtext[i + 1] <= (sbyte)0x7E) || ((sbyte)Convert.Identity(0xA1) <= rawtext[i + 1] && rawtext[i + 1] <= (sbyte)Convert.Identity(0xFE))))
                     {
                         bfchars++;
                         totalfreq += 500;
@@ -2005,7 +1999,7 @@ namespace Wlniao.IO
                 {
                     // high bit set
                     dbchars++;
-                    if (i + 3 < rawtextlen && (sbyte)cvt.Identity(0x8E) == rawtext[i] && (sbyte)cvt.Identity(0xA1) <= rawtext[i + 1] && rawtext[i + 1] <= (sbyte)cvt.Identity(0xB0) && (sbyte)cvt.Identity(0xA1) <= rawtext[i + 2] && rawtext[i + 2] <= (sbyte)cvt.Identity(0xFE) && (sbyte)cvt.Identity(0xA1) <= rawtext[i + 3] && rawtext[i + 3] <= (sbyte)cvt.Identity(0xFE))
+                    if (i + 3 < rawtextlen && (sbyte)Convert.Identity(0x8E) == rawtext[i] && (sbyte)Convert.Identity(0xA1) <= rawtext[i + 1] && rawtext[i + 1] <= (sbyte)Convert.Identity(0xB0) && (sbyte)Convert.Identity(0xA1) <= rawtext[i + 2] && rawtext[i + 2] <= (sbyte)Convert.Identity(0xFE) && (sbyte)Convert.Identity(0xA1) <= rawtext[i + 3] && rawtext[i + 3] <= (sbyte)Convert.Identity(0xFE))
                     {
                         // Planes 1 - 16
 
@@ -2014,7 +2008,7 @@ namespace Wlniao.IO
                         // These are all less frequent chars so just ignore freq
                         i += 3;
                     }
-                    else if ((sbyte)cvt.Identity(0xA1) <= rawtext[i] && rawtext[i] <= (sbyte)cvt.Identity(0xFE) && (sbyte)cvt.Identity(0xA1) <= rawtext[i + 1] && rawtext[i + 1] <= (sbyte)cvt.Identity(0xFE))
+                    else if ((sbyte)Convert.Identity(0xA1) <= rawtext[i] && rawtext[i] <= (sbyte)Convert.Identity(0xFE) && (sbyte)Convert.Identity(0xA1) <= rawtext[i + 1] && rawtext[i + 1] <= (sbyte)Convert.Identity(0xFE))
                     {
                         cnschars++;
                         totalfreq += 500;
@@ -2146,7 +2140,7 @@ namespace Wlniao.IO
         /// <returns>返回 0 至 100 之间的可能性</returns>
         private static int UTF8Probability(sbyte[] rawtext)
         {
-            int score = 0;
+            var score = 0;
             int i, rawtextlen = 0;
             int goodbytes = 0, asciibytes = 0;
 
@@ -2185,21 +2179,14 @@ namespace Wlniao.IO
 
             score = (int)(100 * ((float)goodbytes / (float)(rawtextlen - asciibytes)));
 
-
-            // If not above 98, reduce to zero to prevent coincidental matches
-            // Allows for some (few) bad formed sequences
-            if (score > 98)
+            return score switch
             {
-                return score;
-            }
-            else if (score > 95 && goodbytes > 30)
-            {
-                return score;
-            }
-            else
-            {
-                return 0;
-            }
+                // If not above 98, reduce to zero to prevent coincidental matches
+                // Allows for some (few) bad formed sequences
+                > 98 => score,
+                > 95 when goodbytes > 30 => score,
+                _ => 0
+            };
         }
 
         /// <summary>
@@ -2214,7 +2201,7 @@ namespace Wlniao.IO
             //int goodbytes = 0, asciibytes = 0;
 
 
-            if (((sbyte)cvt.Identity(0xFE) == rawtext[0] && (sbyte)cvt.Identity(0xFF) == rawtext[1]) || ((sbyte)cvt.Identity(0xFF) == rawtext[0] && (sbyte)cvt.Identity(0xFE) == rawtext[1]))
+            if (((sbyte)Convert.Identity(0xFE) == rawtext[0] && (sbyte)Convert.Identity(0xFF) == rawtext[1]) || ((sbyte)Convert.Identity(0xFF) == rawtext[0] && (sbyte)Convert.Identity(0xFE) == rawtext[1]))
             {
                 return 100;
             }
@@ -2230,7 +2217,7 @@ namespace Wlniao.IO
         /// <returns>返回 0 至 100 之间的可能性</returns>
         private static int ASCIIProbability(sbyte[] rawtext)
         {
-            int score = 70;
+            var score = 70;
             int i, rawtextlen;
 
 

@@ -17,20 +17,19 @@
     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
     See the License for the specific language governing permissions and
     limitations under the License.
-
 ===============================================================================*/
-using Org.BouncyCastle.Asn1.Ocsp;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Net.Http;
-using System.Text.Json;
+using System.Text.Encodings.Web;
+using System.Text.Json.Nodes;
+using System.Text.Unicode;
+using System.Threading;
 using System.Threading.Tasks;
-using Wlniao.Caching;
-using Wlniao.Handler;
-using Wlniao.OpenApi;
-using Wlniao.Serialization;
-using static Wlniao.Log.LokiLoger;
+using System.IO;
+using System.IO.Compression;
 
 namespace Wlniao.Log
 {
@@ -39,7 +38,13 @@ namespace Wlniao.Log
     /// </summary>
     public class LokiLoger : ILogProvider
     {
-        private static readonly string[] levels = new string[] { "info", "warn", "debug", "error", "fatal" };
+        private static readonly string[] levels = ["info", "warn", "debug", "error", "fatal"];
+        
+        /// <summary>
+        /// 专门的锁对象，避免使用levels数组
+        /// </summary>
+        private static readonly object _queueLock = new();
+        
         /// <summary>
         /// 多租户标识
         /// </summary>
@@ -51,7 +56,7 @@ namespace Wlniao.Log
         /// <summary>
         /// 待写入数据流
         /// </summary>
-        private static Queue<LokiStream> queue = new Queue<LokiStream>();
+        private static Queue<LokiStream> queue = new();
         /// <summary>
         /// 日志输出级别
         /// </summary>
@@ -71,31 +76,38 @@ namespace Wlniao.Log
         /// </summary>
         public int Interval = 0;
 
-        /// <summary>
-        /// 本地日志输出方式
-        /// </summary>
-        private string logLocal = null;
-
-        /// <summary>
-        /// 本地日志输出方式
-        /// </summary>
-        public string LogLocal
-        {
-            get
-            {
-                if (string.IsNullOrEmpty(logLocal))
-                {
-                    logLocal = Config.GetConfigs("WLN_LOG_LOCAL").ToLower();
-                    if (string.IsNullOrEmpty(logLocal))
-                    {
-                        logLocal = "console";
-                    }
-                }
-                return logLocal;
-            }
-        }
-
         private FileLoger flog = null;
+        
+        // 静态HttpClient实例，避免每次创建新实例
+        private static readonly HttpClient _httpClient;
+        
+        // CancellationTokenSource用于取消后台任务
+        private static CancellationTokenSource _cancellationTokenSource;
+        
+        // 最大批量大小
+        private const int MaxBatchSize = 100;
+        
+        // 最大队列大小，防止内存溢出
+        private const int MaxQueueSize = 10000;
+        
+        // 最大重试次数
+        private const int MaxRetryCount = 3;
+        
+        static LokiLoger()
+        {
+            var handler = new HttpClientHandler 
+            { 
+                ServerCertificateCustomValidationCallback = XCore.ServerCertificateCustomValidationCallback,
+                AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate
+            };
+            _httpClient = new HttpClient(handler)
+            {
+                Timeout = TimeSpan.FromSeconds(30)
+            };
+            _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Wlniao/XCore");
+            _cancellationTokenSource = new CancellationTokenSource();
+        }
+        
         /// <summary>
         /// 
         /// </summary>
@@ -107,13 +119,10 @@ namespace Wlniao.Log
         {
             flog = new FileLoger(level);
             this.level = level;
-            this.Interval = this.Interval > 0 ? this.Interval : cvt.ToInt(Config.GetConfigs("WLN_LOG_INTERVAL", "3"));
+            this.Interval = this.Interval > 0 ? this.Interval : Convert.ToInt(Config.GetConfigs("WLN_LOG_INTERVAL"));
             if (string.IsNullOrEmpty(server))
             {
-                if (serverHost == null)
-                {
-                    serverHost = Config.GetConfigs("WLN_LOG_SERVER").TrimEnd('/');
-                }
+                serverHost ??= Config.GetConfigs("WLN_LOG_SERVER").TrimEnd('/');
                 if (string.IsNullOrEmpty(serverHost))
                 {
                     serverHost = "";
@@ -126,10 +135,7 @@ namespace Wlniao.Log
             }
             if (string.IsNullOrEmpty(org_id))
             {
-                if (orgId == null)
-                {
-                    orgId = Config.GetConfigs("WLN_LOG_ORGID").TrimEnd('/');
-                }
+                orgId ??= Config.GetConfigs("WLN_LOG_ORGID").TrimEnd('/');
                 if (string.IsNullOrEmpty(orgId))
                 {
                     orgId = "";
@@ -141,14 +147,25 @@ namespace Wlniao.Log
             }
             if (this.Interval > 0 && !string.IsNullOrEmpty(serverHost))
             {
-                Task.Run(() =>
+                Task.Run(async () =>
                 {
-                    while (true)
+                    while (!_cancellationTokenSource.Token.IsCancellationRequested)
                     {
-                        Write("", null, LogLevel.None, true);
-                        Task.Delay(Interval * 1000).Wait();
+                        try
+                        {
+                            await WriteAsync("", null, LogLevel.None, true, _cancellationTokenSource.Token);
+                            await Task.Delay(Interval * 1000, _cancellationTokenSource.Token);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            break;
+                        }
+                        catch (Exception ex)
+                        {
+                            LokiErrorLog("Background task exception: " + ex.Message);
+                        }
                     }
-                });
+                }, _cancellationTokenSource.Token);
             }
         }
 
@@ -159,123 +176,36 @@ namespace Wlniao.Log
         /// <param name="entrie"></param>
         /// <param name="push">是否立即回写</param>
         /// <param name="level">日志写入级别</param>
-        private void Write(String topic, LokiEntrie entrie, LogLevel level = LogLevel.None, Boolean push = false)
+        private void Write(string topic, LokiEntrie entrie, LogLevel level = LogLevel.None, bool push = false)
+        {
+            WriteAsync(topic, entrie, level, push, CancellationToken.None).GetAwaiter().GetResult();
+        }
+
+        /// <summary>
+        /// 异步输出日志
+        /// </summary>
+        /// <param name="topic"></param>
+        /// <param name="entrie"></param>
+        /// <param name="push">是否立即回写</param>
+        /// <param name="level">日志写入级别</param>
+        /// <param name="cancellationToken">取消令牌</param>
+        private async Task WriteAsync(string topic, LokiEntrie entrie, LogLevel level = LogLevel.None, bool push = false, CancellationToken cancellationToken = default)
         {
             try
             {
                 LokiStream item = null;
                 if (entrie != null && !string.IsNullOrEmpty(topic))
                 {
-                    item = new LokiStream
-                    {
-                        stream = new Dictionary<string, string> { { "service_name", XCore.WebNode } },
-                        values = new List<string[]> { new string[] { entrie.ts, entrie.line } }
-                    };
-                    if (levels.Contains(topic))
-                    {
-                        item.stream.Add("level", topic);
-                    }
-                    else
-                    {
-                        item.stream.Add("topic", topic);
-                        if (level == LogLevel.Information)
-                        {
-                            item.stream.Add("level", "info");
-                        }
-                        else if (level == LogLevel.Warning)
-                        {
-                            item.stream.Add("level", "warn");
-                        }
-                        else if (level == LogLevel.Error)
-                        {
-                            item.stream.Add("level", "error");
-                        }
-                        else if (level == LogLevel.Critical)
-                        {
-                            item.stream.Add("level", "fatal");
-                        }
-                        else if (level == LogLevel.Debug)
-                        {
-                            item.stream.Add("level", "debug");
-                        }
-                    }
+                    item = CreateLokiStream(topic, entrie, level);
                 }
+                
                 if (push || this.Interval <= 0)
                 {
-                    var dto = new LokiDto { streams = new List<LokiStream>() };
-                    if (item != null)
-                    {
-                        // 实时推送时，写入当前日志流
-                        dto.streams.Add(item);
-                    }
-                    lock (levels)
-                    {
-                        for (var i = 0; i < 20 && queue.Count > 0; i++)
-                        {
-                            // 同时写入队列中之前失败的日志流
-                            dto.streams.Add(queue.Dequeue());
-                        }
-                    }
-                    if (dto.streams.Count > 0)
-                    {
-                        // 存在要推送的数据时，调用接口推送
-                        var err = false;
-                        try
-                        {
-                            var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = XCore.ServerCertificateCustomValidationCallback };
-                            using (var client = new HttpClient(handler))
-                            {
-                                var request = new HttpRequestMessage(HttpMethod.Post, serverHost + "/loki/api/v1/push");
-                                //var json = System.Text.Json.JsonSerializer.Serialize<LokiDto>(dto);
-                                //request.Content = new StreamContent(new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes(json)));
-                                //request.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json; charset=UTF-8");
-                                //request.Headers.TryAddWithoutValidation("Connection", "close");
-                                request.Headers.TryAddWithoutValidation("X-Scope-OrgID", orgId);
-                                request.Content = new StringContent(JsonSerializer.Serialize(dto), System.Text.Encoding.UTF8, "application/json");
-                                var response = client.Send(request);
-                                var errmsg = response.Content.ReadAsStringAsync().Result;
-                                if (response.StatusCode != System.Net.HttpStatusCode.NoContent && response.StatusCode != System.Net.HttpStatusCode.OK)
-                                {
-                                    err = true;
-                                    if (!string.IsNullOrEmpty(errmsg))
-                                    {
-                                        LokiErrorLog("Push Result:" + errmsg);
-                                        if (errmsg.Contains("loghttp.LogProtoStream"))
-                                        {
-                                            client.GetAsync(serverHost + "/ready");
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            err = true;
-                            LokiErrorLog("Exception:" + ex.Message);
-                        }
-                        if (err)
-                        {
-                            lock (levels)
-                            {
-                                foreach (var stream in dto.streams)
-                                {
-                                    queue.Enqueue(stream); //失败时把待写入数据全部放入队列
-                                }
-                            }
-                        }
-                        else if (queue.Count > 20)
-                        {
-                            Task.Run(() =>
-                            {
-                                Write("", null, LogLevel.None, true);
-                            });
-                        }
-                    }
+                    await PushLogsAsync(item, cancellationToken).ConfigureAwait(false);
                 }
-                else
+                else if (item != null)
                 {
-                    //定时落盘时把待写入数据放入日志流队列
-                    queue.Enqueue(item);
+                    EnqueueItem(item);
                 }
             }
             catch (Exception ex)
@@ -284,113 +214,446 @@ namespace Wlniao.Log
             }
         }
 
-        private string tmpmsg = null;
         /// <summary>
-        /// Loki异常时输出日志
+        /// 创建LokiStream对象
         /// </summary>
-        /// <param name="message"></param>
+        private LokiStream CreateLokiStream(string topic, LokiEntrie entrie, LogLevel level)
+        {
+            var item = new LokiStream
+            {
+                stream = new Dictionary<string, string> { { "service_name", XCore.WebNode } },
+                values = new List<string[]> { new string[] { entrie.ts, entrie.line } }
+            };
+            
+            if (levels.Contains(topic))
+            {
+                item.stream.Add("level", topic);
+            }
+            else
+            {
+                item.stream.Add("topic", topic);
+                item.stream.Add("level", GetLevelString(level));
+            }
+            
+            return item;
+        }
+
+        /// <summary>
+        /// 获取日志级别字符串
+        /// </summary>
+        private string GetLevelString(LogLevel level)
+        {
+            return level switch
+            {
+                LogLevel.Information => "info",
+                LogLevel.Warning => "warn",
+                LogLevel.Error => "error",
+                LogLevel.Critical => "fatal",
+                LogLevel.Debug => "debug",
+                _ => "info"
+            };
+        }
+
+        /// <summary>
+        /// 将日志项加入队列
+        /// </summary>
+        private void EnqueueItem(LokiStream item)
+        {
+            lock (_queueLock)
+            {
+                if (queue.Count >= MaxQueueSize)
+                {
+                    // 队列已满，丢弃最旧的日志
+                    queue.Dequeue();
+                    LokiErrorLog("Queue overflow, discarding oldest log entry");
+                }
+                queue.Enqueue(item);
+            }
+        }
+
+        /// <summary>
+        /// 从队列中获取批量日志
+        /// </summary>
+        private List<LokiStream> DequeueBatch(int batchSize)
+        {
+            var batch = new List<LokiStream>();
+            lock (_queueLock)
+            {
+                var count = Math.Min(batchSize, queue.Count);
+                for (var i = 0; i < count; i++)
+                {
+                    batch.Add(queue.Dequeue());
+                }
+            }
+            return batch;
+        }
+
+        /// <summary>
+        /// 将日志重新加入队列（失败时）
+        /// </summary>
+        private void RequeueBatch(List<LokiStream> batch)
+        {
+            if (batch == null || batch.Count == 0) return;
+            
+            lock (_queueLock)
+            {
+                foreach (var item in batch)
+                {
+                    if (queue.Count >= MaxQueueSize)
+                    {
+                        LokiErrorLog("Queue overflow during requeue, discarding log entry");
+                        break;
+                    }
+                    queue.Enqueue(item);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 推送日志到Loki
+        /// </summary>
+        private async Task PushLogsAsync(LokiStream currentItem, CancellationToken cancellationToken)
+        {
+            var batch = DequeueBatch(MaxBatchSize);
+            
+            if (currentItem != null)
+            {
+                batch.Insert(0, currentItem);
+            }
+            
+            if (batch.Count == 0) return;
+            
+            var dto = new LokiDto { streams = batch };
+            
+            var success = false;
+            var retryCount = 0;
+            
+            while (!success && retryCount < MaxRetryCount)
+            {
+                try
+                {
+                    success = await SendToLokiAsync(dto, cancellationToken).ConfigureAwait(false);
+                    
+                    if (!success)
+                    {
+                        retryCount++;
+                        if (retryCount < MaxRetryCount)
+                        {
+                            // 指数退避
+                            var delay = (int)Math.Pow(2, retryCount) * 100;
+                            await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                        }
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    LokiErrorLog("Push cancelled");
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    retryCount++;
+                    LokiErrorLog($"Push failed (attempt {retryCount}): {ex.Message}");
+                    
+                    if (retryCount < MaxRetryCount)
+                    {
+                        var delay = (int)Math.Pow(2, retryCount) * 100;
+                        await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+            }
+            
+            if (!success)
+            {
+                // 失败时重新加入队列
+                RequeueBatch(batch);
+            }
+            else
+            {
+                // 如果队列还有较多数据，继续处理
+                lock (_queueLock)
+                {
+                    if (queue.Count > MaxBatchSize / 2)
+                    {
+                        _ = Task.Run(async () =>
+                        {
+                            await WriteAsync("", null, LogLevel.None, true, cancellationToken).ConfigureAwait(false);
+                        }, cancellationToken);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// 发送日志到Loki服务器
+        /// </summary>
+        private async Task<bool> SendToLokiAsync(LokiDto dto, CancellationToken cancellationToken)
+        {
+            try
+            {
+                var content = SerializeLokiDto(dto);
+                
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                cts.CancelAfter(TimeSpan.FromSeconds(30));
+                
+                var request = new HttpRequestMessage(HttpMethod.Post, serverHost + "/loki/api/v1/push");
+                if (!string.IsNullOrEmpty(orgId))
+                {
+                    request.Headers.TryAddWithoutValidation("X-Scope-OrgID", orgId);
+                }
+                
+                // 使用Gzip压缩减少传输数据量
+                var compressedContent = CompressContent(content);
+                request.Content = new ByteArrayContent(compressedContent);
+                request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+                request.Content.Headers.ContentEncoding.Add("gzip");
+                
+                var response = await _httpClient.SendAsync(request, cts.Token).ConfigureAwait(false);
+                
+                if (response.StatusCode == System.Net.HttpStatusCode.NoContent || response.StatusCode == System.Net.HttpStatusCode.OK)
+                {
+                    return true;
+                }
+                
+                var errmsg = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                LokiErrorLog($"Push Result: {errmsg} [{dto.streams.Count}]");
+                
+                if (errmsg.Contains("loghttp.LogProtoStream"))
+                {
+                    await _httpClient.GetAsync(serverHost + "/ready", cts.Token).ConfigureAwait(false);
+                }
+                
+                return false;
+            }
+            catch (Exception ex)
+            {
+                LokiErrorLog($"SendToLokiAsync exception: {ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Gzip压缩内容
+        /// </summary>
+        private byte[] CompressContent(string content)
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes(content);
+            using var output = new MemoryStream();
+            using (var gzip = new GZipStream(output, CompressionLevel.Optimal))
+            {
+                gzip.Write(bytes, 0, bytes.Length);
+            }
+            return output.ToArray();
+        }
+
+        /// <summary>
+        /// 记录Loki错误日志
+        /// </summary>
         private void LokiErrorLog(string message)
         {
-            if (message != tmpmsg)
+            try
             {
-                tmpmsg = message;
-                Loger.File("Loki", message, ConsoleColor.Red);
+                flog.Error($"[LokiError] {message}");
+            }
+            catch
+            {
+                // 忽略文件日志错误
             }
         }
 
         /// <summary>
-        /// 输出Debug级别的日志
+        /// 输出调试日志
         /// </summary>
         /// <param name="message"></param>
-        public void Debug(String message)
+        public void Debug(string message)
         {
-            if (Level <= LogLevel.Debug)
+            if (level > LogLevel.Debug) return;
+            var entrie = new LokiEntrie { line = message, time = DateTime.UtcNow };
+            if (Loger.LogLocal == "console")
             {
-                Loger.Console(string.Format("{0} => {1}", DateTools.Format(DateTime.UtcNow), message), ConsoleColor.White);
+                Loger.Console(string.Format("{0} => {1}", DateTools.Format(entrie.time), entrie.line), ConsoleColor.White);
             }
-        }
-        /// <summary>
-        /// 输出Info级别的日志
-        /// </summary>
-        /// <param name="message"></param>
-        public void Info(String message)
-        {
-            if (Level <= LogLevel.Information)
+            else if (Loger.LogLocal == "file")
             {
-                var entrie = new LokiEntrie { line = message, time = DateTime.UtcNow };
-                if (LogLocal == "console")
-                {
-                    Loger.Console(string.Format("{0} => {1}", DateTools.Format(entrie.time), entrie.line), ConsoleColor.Gray);
-                }
-                else if (LogLocal == "file")
-                {
-                    flog.Write("info", message);
-                }
-                Write("info", entrie, LogLevel.None);
+                flog.Write("debug", message);
             }
+            Write("debug", entrie, LogLevel.Debug, false);
         }
 
         /// <summary>
-        /// 输出Warn级别的日志
+        /// 输出调试日志
         /// </summary>
+        /// <param name="topic"></param>
         /// <param name="message"></param>
-        public void Warn(String message)
+        public void Debug(string topic, string message)
         {
-            if (Level <= LogLevel.Warning)
+            if (level > LogLevel.Debug) return;
+            var entrie = new LokiEntrie { line = message, time = DateTime.UtcNow };
+            if (Loger.LogLocal == "console")
             {
-                var entrie = new LokiEntrie { line = message, time = DateTime.UtcNow };
-                if (LogLocal == "console")
-                {
-                    Loger.Console(string.Format("{0} => {1}", DateTools.Format(entrie.time), entrie.line), ConsoleColor.DarkYellow);
-                }
-                else if (LogLocal == "file")
-                {
-                    flog.Write("warn", message);
-                }
-                Write("warn", entrie, LogLevel.None);
+                Loger.Console(string.Format("{0} => {1}", DateTools.Format(entrie.time), entrie.line), ConsoleColor.White);
             }
+            else if (Loger.LogLocal == "file")
+            {
+                flog.Write(topic, message);
+            }
+            Write(topic, entrie, LogLevel.Debug, false);
         }
 
         /// <summary>
-        /// 输出Error级别的日志
+        /// 输出信息日志
         /// </summary>
         /// <param name="message"></param>
-        public void Error(String message)
+        public void Info(string message)
         {
-            if (Level <= LogLevel.Error)
+            if (level > LogLevel.Information) return;
+            var entrie = new LokiEntrie { line = message, time = DateTime.UtcNow };
+            if (Loger.LogLocal == "console")
             {
-                var entrie = new LokiEntrie { line = message, time = DateTime.Now };
-                if (LogLocal == "console")
-                {
-                    Loger.Console(string.Format("{0} => {1}", DateTools.Format(entrie.time), entrie.line), ConsoleColor.Red);
-                }
-                else if (LogLocal == "file")
-                {
-                    flog.Write("error", message);
-                }
-                Write("error", entrie, LogLevel.None, true);
+                Loger.Console(string.Format("{0} => {1}", DateTools.Format(entrie.time), entrie.line), ConsoleColor.Gray);
             }
+            else if (Loger.LogLocal == "file")
+            {
+                flog.Write("info", message);
+            }
+            Write("info", entrie, LogLevel.Information, false);
         }
 
         /// <summary>
-        /// 输出Fatal级别的日志
+        /// 输出信息日志
+        /// </summary>
+        /// <param name="topic"></param>
+        /// <param name="message"></param>
+        public void Info(string topic, string message)
+        {
+            if (level > LogLevel.Information) return;
+            var entrie = new LokiEntrie { line = message, time = DateTime.UtcNow };
+            if (Loger.LogLocal == "console")
+            {
+                Loger.Console(string.Format("{0} => {1}", DateTools.Format(entrie.time), entrie.line), ConsoleColor.Gray);
+            }
+            else if (Loger.LogLocal == "file")
+            {
+                flog.Write(topic, message);
+            }
+            Write(topic, entrie, LogLevel.Information, false);
+        }
+
+        /// <summary>
+        /// 输出警告日志
         /// </summary>
         /// <param name="message"></param>
-        public void Fatal(String message)
+        public void Warn(string message)
         {
-            if (Level <= LogLevel.Critical)
+            if (level > LogLevel.Warning) return;
+            var entrie = new LokiEntrie { line = message, time = DateTime.UtcNow };
+            if (Loger.LogLocal == "console")
             {
-                var entrie = new LokiEntrie { line = message, time = DateTime.UtcNow };
-                if (LogLocal == "console")
-                {
-                    Loger.Console(string.Format("{0} => {1}", DateTools.Format(entrie.time), entrie.line), ConsoleColor.Magenta);
-                }
-                else if (LogLocal == "file")
-                {
-                    flog.Write("fatal", message);
-                }
-                Write("fatal", entrie, LogLevel.None, true);
+                Loger.Console(string.Format("{0} => {1}", DateTools.Format(entrie.time), entrie.line), ConsoleColor.DarkYellow);
             }
+            else if (Loger.LogLocal == "file")
+            {
+                flog.Write("warn", message);
+            }
+            Write("warn", entrie, LogLevel.Warning, false);
+        }
+
+        /// <summary>
+        /// 输出警告日志
+        /// </summary>
+        /// <param name="topic"></param>
+        /// <param name="message"></param>
+        public void Warn(string topic, string message)
+        {
+            if (level > LogLevel.Warning) return;
+            var entrie = new LokiEntrie { line = message, time = DateTime.UtcNow };
+            if (Loger.LogLocal == "console")
+            {
+                Loger.Console(string.Format("{0} => {1}", DateTools.Format(entrie.time), entrie.line), ConsoleColor.DarkYellow);
+            }
+            else if (Loger.LogLocal == "file")
+            {
+                flog.Write(topic, message);
+            }
+            Write(topic, entrie, LogLevel.Warning, false);
+        }
+
+        /// <summary>
+        /// 输出错误日志
+        /// </summary>
+        /// <param name="message"></param>
+        public void Error(string message)
+        {
+            if (level > LogLevel.Error) return;
+            var entrie = new LokiEntrie { line = message, time = DateTime.UtcNow };
+            if (Loger.LogLocal == "console")
+            {
+                Loger.Console(string.Format("{0} => {1}", DateTools.Format(entrie.time), entrie.line), ConsoleColor.Red);
+            }
+            else if (Loger.LogLocal == "file")
+            {
+                flog.Write("error", message);
+            }
+            Write("error", entrie, LogLevel.Error, true);
+        }
+
+        /// <summary>
+        /// 输出错误日志
+        /// </summary>
+        /// <param name="topic"></param>
+        /// <param name="message"></param>
+        public void Error(string topic, string message)
+        {
+            if (level > LogLevel.Error) return;
+            var entrie = new LokiEntrie { line = message, time = DateTime.UtcNow };
+            if (Loger.LogLocal == "console")
+            {
+                Loger.Console(string.Format("{0} => {1}", DateTools.Format(entrie.time), entrie.line), ConsoleColor.Red);
+            }
+            else if (Loger.LogLocal == "file")
+            {
+                flog.Write(topic, message);
+            }
+            Write(topic, entrie, LogLevel.Error, true);
+        }
+
+        /// <summary>
+        /// 输出严重错误日志
+        /// </summary>
+        /// <param name="message"></param>
+        public void Fatal(string message)
+        {
+            if (level > LogLevel.Critical) return;
+            var entrie = new LokiEntrie { line = message, time = DateTime.UtcNow };
+            if (Loger.LogLocal == "console")
+            {
+                Loger.Console(string.Format("{0} => {1}", DateTools.Format(entrie.time), entrie.line), ConsoleColor.Magenta);
+            }
+            else if (Loger.LogLocal == "file")
+            {
+                flog.Write("fatal", message);
+            }
+            Write("fatal", entrie, LogLevel.Critical, true);
+        }
+
+        /// <summary>
+        /// 输出严重错误日志
+        /// </summary>
+        /// <param name="topic"></param>
+        /// <param name="message"></param>
+        public void Fatal(string topic, string message)
+        {
+            if (level > LogLevel.Critical) return;
+            var entrie = new LokiEntrie { line = message, time = DateTime.UtcNow };
+            if (Loger.LogLocal == "console")
+            {
+                Loger.Console(string.Format("{0} => {1}", DateTools.Format(entrie.time), entrie.line), ConsoleColor.Magenta);
+            }
+            else if (Loger.LogLocal == "file")
+            {
+                flog.Write(topic, message);
+            }
+            Write(topic, entrie, LogLevel.Critical, true);
         }
 
         /// <summary>
@@ -398,19 +661,48 @@ namespace Wlniao.Log
         /// </summary>
         /// <param name="topic"></param>
         /// <param name="message"></param>
-        /// <param name="log_level"></param>
-        public void Topic(String topic, String message, LogLevel log_level)
+        /// <param name="logLevel"></param>
+        /// <param name="consoleLocal"></param>
+        public void Topic(string topic, string message, LogLevel logLevel, bool consoleLocal = true)
         {
             var entrie = new LokiEntrie { line = message, time = DateTime.UtcNow };
-            if (LogLocal == "console")
+            if (consoleLocal && Level <= logLevel)
             {
-                Loger.Console(string.Format("{0} => {1}", DateTools.Format(entrie.time), entrie.line), ConsoleColor.DarkGray);
+                if (Loger.LogLocal == "console")
+                {
+                    var color = logLevel switch
+                    {
+                        LogLevel.Information => ConsoleColor.Gray,
+                        LogLevel.Debug => ConsoleColor.White,
+                        LogLevel.Error => ConsoleColor.Red,
+                        LogLevel.Warning => ConsoleColor.DarkYellow,
+                        LogLevel.Critical => ConsoleColor.Magenta,
+                        _ => ConsoleColor.DarkGray
+                    };
+                    Loger.Console(string.Format("{0} => {1}", DateTools.Format(entrie.time), entrie.line), color);
+                }
+                else if (Loger.LogLocal == "file")
+                {
+                    flog.Write(topic, message);
+                }
             }
-            else if (LogLocal == "file")
-            {
-                flog.Write(topic, message);
-            }
-            Write(topic, entrie, log_level);
+            Write(topic, entrie, logLevel);
+        }
+
+        /// <summary>
+        /// 立即回写
+        /// </summary>
+        public void Flush()
+        {
+            Write("", null, LogLevel.None, true);
+        }
+
+        /// <summary>
+        /// 异步立即回写
+        /// </summary>
+        public async Task FlushAsync(CancellationToken cancellationToken = default)
+        {
+            await WriteAsync("", null, LogLevel.None, true, cancellationToken);
         }
 
         /// <summary>
@@ -432,7 +724,7 @@ namespace Wlniao.Log
             /// <summary>
             /// 日志时间
             /// </summary>
-            [Serialization.NotSerialize]
+            [System.Text.Json.Serialization.JsonIgnore]
             internal DateTime time { get; set; }
             /// <summary>
             /// 日志行
@@ -463,6 +755,54 @@ namespace Wlniao.Log
             /// 日志内容
             /// </summary>
             public List<string[]> values { get; set; }
+        }
+
+        /// <summary>
+        /// 将 LokiDto 序列化为 JSON 字符串（基于 JsonNode 手工构建，零反射，AOT 安全）。
+        /// 保留与 XCore.JsonSerializerOptions 一致的中文非转义编码（UnicodeRanges.All）。
+        /// </summary>
+        private static string SerializeLokiDto(LokiDto dto)
+        {
+            var streamsArray = new JsonArray();
+            if (dto?.streams != null)
+            {
+                foreach (var s in dto.streams)
+                {
+                    var streamObj = new JsonObject();
+                    if (s.stream != null)
+                    {
+                        foreach (var kvp in s.stream)
+                        {
+                            streamObj[kvp.Key] = kvp.Value;
+                        }
+                    }
+                    var valuesArray = new JsonArray();
+                    if (s.values != null)
+                    {
+                        foreach (var pair in s.values)
+                        {
+                            var inner = new JsonArray();
+                            if (pair != null)
+                            {
+                                foreach (var v in pair)
+                                {
+                                    // 显式走 IList<JsonNode?>.Add(JsonNode?) 非泛型重载，避免绑定到 JsonArray.Add<T>(T)
+                                    // （该泛型重载带 RequiresUnreferencedCode/RequiresDynamicCode，在裁剪/NativeAOT 下不安全）
+                                    ((IList<JsonNode?>)inner).Add(JsonValue.Create(v));
+                                }
+                            }
+                            ((IList<JsonNode?>)valuesArray).Add(inner);
+                        }
+                    }
+                    ((IList<JsonNode?>)streamsArray).Add(new JsonObject
+                    {
+                        ["stream"] = streamObj,
+                        ["values"] = valuesArray
+                    });
+                }
+            }
+            var root = new JsonObject { ["streams"] = streamsArray };
+            return root.ToJsonString(XCore.JsonSerializerOptions);
         }
     }
 }

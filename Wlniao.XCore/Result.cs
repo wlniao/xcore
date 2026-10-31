@@ -1,6 +1,6 @@
 /*==============================================================================
     文件名称：Result.cs
-    适用环境：CoreCLR 5.0,.NET Framework 2.0/4.0/5.0
+    适用环境：CoreCLR
     功能描述：对结果信息的封装(有效或错误)
 ================================================================================
  
@@ -19,104 +19,133 @@
     limitations under the License.
 
 ===============================================================================*/
-using System;
-using System.Collections.Generic;
+using System.Text.Json.Serialization;
 namespace Wlniao
 {
     /// <summary>
-    /// 对结果信息的封装(有效或错误)
+    /// 接口返回实例
     /// </summary>
-    public class Result
+    /// <typeparam name="T"></typeparam>
+    public class Result<T>
     {
-        private List<String> _errors;
-        private Object _info;
+        
         /// <summary>
-        /// 
+        /// 返回状态码（200表示成功）
         /// </summary>
-        public Result()
+        [System.Text.Json.Serialization.JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+        // ReSharper disable once MemberCanBePrivate.Global
+        public int Code { get; set; } = 0;
+        
+        /// <summary>
+        /// 返回的数据
+        /// </summary>
+        // [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        // 注意：这里必须是 WhenWritingDefault，不能是 WhenWritingNull。
+        // Data 是 T?，当 T 为 int/long/bool/DateTime 等值类型时，运行时属性类型是非空值类型，
+        // System.Text.Json 会对 WhenWritingNull 抛 InvalidOperationException(IgnoreConditionOnValueTypeInvalid)，
+        // 导致 Result<int> 这类元数据一被物化就崩。WhenWritingDefault 对值类型与引用类型都合法：
+        // 引用类型下等同忽略 null，值类型下忽略默认值，且缺失与默认值在反序列化后不可区分，往返无损。
+        [System.Text.Json.Serialization.JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public T? Data { get; set; } = default;
+        
+        /// <summary>
+        /// 返回的消息内容
+        /// </summary>
+        // [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        [System.Text.Json.Serialization.JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string Message { get; set; } = null;
+
+        /// <summary>
+        /// 是否存在错误情况
+        /// </summary>
+        /// <returns></returns>
+        // [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        [System.Text.Json.Serialization.JsonIgnore(Condition = JsonIgnoreCondition.Always)]
+        public bool Success => Code == 200;
+
+        /// <summary>
+        /// 是否存在错误情况
+        /// </summary>
+        /// <returns></returns>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool HasError => Code != 200;
+
+        /// <summary>
+        /// 设置返回内容
+        /// </summary>
+        /// <param name="data"></param>
+        /// <returns></returns>
+        public Result<T> SetData(T data)
         {
-            _errors = new List<String>();
+            this.Code = 200;
+            this.Data = data;
+            return this;
+        }
+
+        /// <summary>
+        /// 设置返回消息
+        /// </summary>
+        /// <param name="message"></param>
+        /// <returns></returns>
+        public Result<T> SetMessage(string message)
+        {
+            this.Message = message;
+            return this;
         }
         /// <summary>
-        /// 根据错误信息构建 result
+        /// 设置返回消息
         /// </summary>
-        /// <param name="errorMsg"></param>
-        public Result(String errorMsg)
+        /// <param name="message"></param>
+        /// <param name="statusCode"></param>
+        /// <returns></returns>
+        public Result<T> SetMessage(string message, int statusCode)
         {
-            _errors = new List<String>();
-            _errors.Add(errorMsg);
+            this.Code = statusCode;
+            this.Message = message;
+            return this;
+        }
+        
+        /// <summary>
+        /// 设置返回状态
+        /// </summary>
+        /// <param name="statusCode"></param>
+        /// <returns></returns>
+        public Result<T> SetStatusCode(int statusCode)
+        {
+            this.Code = statusCode;
+            return this;
         }
         /// <summary>
-        /// 添加错误信息
+        /// 标记状态为成功
         /// </summary>
-        /// <param name="errorMsg"></param>
-        public void Add(String errorMsg)
+        /// <returns></returns>
+        public Result<T> SetSuccess()
         {
-            _errors.Add(errorMsg);
+            this.Code = 200;
+            return this;
         }
+
         /// <summary>
-        /// 附带的对象
+        /// 返回成功结果
         /// </summary>
-        public Object Info
+        /// <param name="data"></param>
+        /// <param name="statusCode"></param>
+        /// <returns></returns>
+        public static Result<T> OutSuccess(T data, int statusCode = 200)
         {
-            get { return _info; }
-            set { _info = value; }
+            return new Result<T> { Code = statusCode, Data = data };
         }
+        
         /// <summary>
-        /// 获取错误信息列表中第一条记录，没有时返回null
+        /// 返回错误消息
         /// </summary>
-        public String Error
+        /// <param name="message"></param>
+        /// <param name="statusCode"></param>
+        /// <param name="data"></param>
+        /// <returns></returns>
+        public static Result<T> OutMessage(string message, int statusCode, T data = default!)
         {
-            get
-            {
-                if (_errors == null || _errors.Count == 0)
-                {
-                    return null;
-                }
-                else
-                {
-                    return _errors[0];
-                }
-            }
-        }
-        /// <summary>
-        /// 获取所有错误信息的列表
-        /// </summary>
-        public List<String> Errors
-        {
-            get { return _errors; }
-            set { _errors = value; }
-        }
-        /// <summary>
-        /// 结果是否全部正确有效
-        /// </summary>
-        [Serialization.NotSerialize]
-        public Boolean IsValid
-        {
-            get { return _errors.Count == 0; }
-        }
-        /// <summary>
-        /// 结果是否包含错误
-        /// </summary>
-        [Serialization.NotSerialize]
-        public Boolean HasErrors
-        {
-            get { return _errors.Count > 0; }
-        }
-        /// <summary>
-        /// 合并结果信息
-        /// </summary>
-        /// <param name="result"></param>
-        public void Join(Result result)
-        {
-            foreach (String str in result.Errors)
-            {
-                Add(str);
-            }
-            if (_info == null)
-            {
-                _info = result.Info;
-            }
+            return new Result<T> { Code = statusCode, Data = data, Message = message };
         }
     }
 }

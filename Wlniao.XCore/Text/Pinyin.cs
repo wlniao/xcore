@@ -534,10 +534,10 @@ namespace Wlniao.Text
         /// </summary>        
         /// <param name="ch"></param>        
         /// <returns></returns>        
-        public static String GetFirst(Char ch)
+        public static string GetFirst(char ch)
         {
             var rs = Get(ch);
-            if (!String.IsNullOrEmpty(rs)) rs = rs.Substring(0, 1);
+            if (!string.IsNullOrEmpty(rs)) rs = rs.Substring(0, 1);
             return rs;
         }
 
@@ -546,9 +546,9 @@ namespace Wlniao.Text
         /// </summary>
         /// <param name="str"></param>
         /// <returns></returns>
-        public static String GetFirst(String str)
+        public static string GetFirst(string str)
         {
-            if (String.IsNullOrEmpty(str)) return String.Empty;
+            if (string.IsNullOrEmpty(str)) return string.Empty;
 
             var sb = new StringBuilder(str.Length + 1);
             var chs = str.ToCharArray();
@@ -566,21 +566,21 @@ namespace Wlniao.Text
         /// </summary>
         /// <param name="ch"></param>
         /// <returns></returns>
-        public static String Get(Char ch)
+        public static string Get(char ch)
         {
             // 拉丁字符            
             if (ch <= '\x00FF') return ch.ToString();
 
             // 标点符号、分隔符            
-            if (Char.IsPunctuation(ch) || Char.IsSeparator(ch)) return ch.ToString();
+            if (char.IsPunctuation(ch) || char.IsSeparator(ch)) return ch.ToString();
 
             // 非中文字符            
             if (ch < '\x4E00' || ch > '\x9FA5') return ch.ToString();
 
-            var arr = Encoding.GetEncoding("gb2312").GetBytes(ch.ToString());
+            var arr = Encodings.GetEncoding("gb2312").GetBytes(ch.ToString());
             //Encoding.Default默认在中文环境里虽是GB2312，但在多变的环境可能是其它
             //var arr = Encoding.Default.GetBytes(ch.ToString()); 
-            var chr = (Int16)arr[0] * 256 + (Int16)arr[1] - 65536;
+            var chr = (short)arr[0] * 256 + (short)arr[1] - 65536;
 
             //***// 单字符--英文或半角字符  
             if (chr > 0 && chr < 160) return ch.ToString();
@@ -595,16 +595,16 @@ namespace Wlniao.Text
             else if (chr <= lastOfOneLevelChCode)
             {
                 // 将一级汉字分为12块,每块33个汉字.
-                for (int aPos = 11; aPos >= 0; aPos--)
+                for (var aPos = 11; aPos >= 0; aPos--)
                 {
-                    int aboutPos = aPos * 33;
+                    var aboutPos = aPos * 33;
                     // 从最后的块开始扫描,如果机内码大于块的第一个机内码,说明在此块中
                     if (chr >= pyValue[aboutPos])
                     {
                         // Console.WriteLine("存在于第 " + aPos.ToString() + " 块,此块的第一个机内码是: " + pyValue[aPos * 33].ToString());
                         // 遍历块中的每个音节机内码,从最后的音节机内码开始扫描,
                         // 如果音节内码小于机内码,则取此音节
-                        for (int i = aboutPos + 32; i >= aboutPos; i--)
+                        for (var i = aboutPos + 32; i >= aboutPos; i--)
                         {
                             if (pyValue[i] <= chr)
                             {
@@ -619,7 +619,7 @@ namespace Wlniao.Text
             // 如果是在二级汉字中
             else
             {
-                int pos = Array.IndexOf(otherChinese, ch.ToString());
+                var pos = Array.IndexOf(otherChinese, ch.ToString());
                 if (pos != decimal.MinusOne)
                 {
                     return otherPinYin[pos];
@@ -635,7 +635,7 @@ namespace Wlniao.Text
             //    if (pyValue[i] <= chr) return pyName[i];//这只能对应数组已经定义的           
             //}             
 
-            return String.Empty;
+            return string.Empty;
         }
 
         /// <summary>
@@ -643,9 +643,9 @@ namespace Wlniao.Text
         /// </summary>
         /// <param name="str">汉字字符串</param>
         /// <returns>转换后的拼音(全拼)字符串</returns>
-        public static String Get(String str)
+        public static string Get(string str)
         {
-            if (String.IsNullOrEmpty(str)) return String.Empty;
+            if (string.IsNullOrEmpty(str)) return string.Empty;
 
             var sb = new StringBuilder(str.Length * 10);
             var chs = str.ToCharArray();

@@ -1,7 +1,7 @@
 /*==============================================================================
-    ÎÄ¼şÃû³Æ£ºUrlHelper.cs
-    ÊÊÓÃ»·¾³£ºCoreCLR 5.0,.NET Framework 2.0/4.0/5.0
-    ¹¦ÄÜÃèÊö£º·â×°ÁË url µÄ²Ù×÷
+    æ–‡ä»¶åç§°ï¼šUrlHelper.cs
+    é€‚ç”¨ç¯å¢ƒï¼šCoreCLR 5.0,.NET Framework 2.0/4.0/5.0
+    åŠŸèƒ½æè¿°ï¼šå°è£…äº† url çš„æ“ä½œ
 ================================================================================
  
     Copyright 2014 XieChaoyi
@@ -20,97 +20,134 @@
 
 ===============================================================================*/
 using System;
-using System.Collections;
 using System.Collections.Generic;
 namespace Wlniao.Text
 {
     /// <summary>
-    /// ·â×°ÁË url µÄ²Ù×÷
+    /// å°è£…äº† url çš„æ“ä½œ
     /// </summary>
     public class UrlHelper
     {
-        private static Boolean IsFirstDomainEqual(String url1, String url2)
+        private static bool IsFirstDomainEqual(string url1, string url2)
         {
-            String host1 = new UriBuilder(url1).Host;
-            String host2 = new UriBuilder(url2).Host;
+            var host1 = new UriBuilder(url1).Host;
+            var host2 = new UriBuilder(url2).Host;
             return host1.Equals(host2);
         }
         /// <summary>
-        /// ¼ì²éurlÊÇ·ñÍêÕû(ÊÇ·ñÒÔhttp¿ªÍ·»òÕßÒÔÓòÃû¿ªÍ·)
+        /// æ£€æŸ¥urlæ˜¯å¦å®Œæ•´(æ˜¯å¦ä»¥httpå¼€å¤´æˆ–è€…ä»¥åŸŸåå¼€å¤´)
         /// </summary>
         /// <param name="url"></param>
         /// <returns></returns>
-        public static Boolean IsFullUrl(String url)
+        public static bool IsFullUrl(string url)
         {
-            if (strUtil.IsNullOrEmpty(url)) return false;
-            if (url.Trim().StartsWith("/")) return false;
-            if (url.Trim().StartsWith("http://")) return true;
-            String[] arrItem = url.Split('/');
-            if (arrItem.Length < 1) return false;
-            int dotIndex = arrItem[0].IndexOf(".");
-            if (dotIndex <= 0) return false;
-            return hasCommonExt(arrItem[0]) == false;
+            if (StringUtil.IsNullOrEmpty(url))
+            {
+                return false;
+            }
+            if (url.Trim().StartsWith("/"))
+            {
+                return false;
+            }
+            if (url.Trim().StartsWith("http://"))
+            {
+                return true;
+            }
+            if (url.Trim().StartsWith("https://"))
+            {
+                return true;
+            }
+            var arrItem = url.Split('/');
+            if (arrItem.Length < 1)
+            {
+                return false;
+            }
+            var dotIndex = arrItem[0].IndexOf(".", StringComparison.Ordinal);
+            if (dotIndex <= 0)
+            {
+                return false;
+            }
+            return !hasCommonExt(arrItem[0]);
         }
-        private static readonly List<String> extList = getExtList();
-        private static List<String> getExtList()
+        private static readonly List<string> ExtList = getExtList();
+
+        private static List<string> getExtList()
         {
-            String[] exts = { "htm", "html", "xhtml", "txt", "json",
-                                "jpg", "gif", "png", "jpg", "jpeg", "bmp",
-                                "doc", "docx", "ppt", "pptx", "xls", "xlsx", "chm", "pdf",
-                                "zip", "7z", "rar", "exe", "dll",
-                                "mov", "wav", "mp3", "rm", "rmvb", "mkv", "avi",
-                                "asp", "aspx", "php", "jsp"
-                            };
-            return new List<String>(exts);
+            return new List<string>
+            {
+                "htm", "html", "xhtml", "txt", "json",
+                "jpg", "gif", "png", "jpeg", "bmp",
+                "doc", "docx", "ppt", "pptx", "xls", "xlsx", "chm", "pdf",
+                "zip", "7z", "rar", "exe", "dll",
+                "mov", "wav", "mp3", "rm", "rmvb", "mkv", "avi",
+                "asp", "aspx", "php", "jsp"
+            };
         }
+
         /// <summary>
-        /// ÅĞ¶ÏÍøÖ·ÊÇ·ñ°üº¬³£¼ûºó×ºÃû£¬±ÈÈç .htm/.html/.aspx/.jpg/.doc/.avi µÈ
+        /// åˆ¤æ–­ç½‘å€æ˜¯å¦åŒ…å«å¸¸è§åç¼€åï¼Œæ¯”å¦‚ .htm/.html/.aspx/.jpg/.doc/.avi ç­‰
         /// </summary>
         /// <param name="str"></param>
         /// <returns></returns>
         private static bool hasCommonExt(string str)
         {
-            int dotIndex = str.LastIndexOf(".");
-            String ext = str.Substring(dotIndex + 1, str.Length - dotIndex - 1);
-            return extList.Contains(ext);
+            var dotIndex = str.LastIndexOf(".", StringComparison.Ordinal);
+            if (dotIndex < 0) return false; // å¦‚æœæ²¡æœ‰æ‰¾åˆ°ç‚¹å·ï¼Œç›´æ¥è¿”å›false
+            var ext = str.Substring(dotIndex + 1, str.Length - dotIndex - 1);
+            return ExtList.Contains(ext);
         }
         /// <summary>
-        /// ÅĞ¶ÏÍøÖ·ÊÇ·ñ°üº¬ºó×ºÃû£¬±ÈÈç xyzz/ab.htm °üº¬£¬my/xyz/dfae3 Ôò²»°üº¬
+        /// åˆ¤æ–­ç½‘å€æ˜¯å¦åŒ…å«åç¼€åï¼Œæ¯”å¦‚ xyzz/ab.htm åŒ…å«ï¼Œmy/xyz/dfae3 åˆ™ä¸åŒ…å«
         /// </summary>
         /// <param name="url"></param>
         /// <returns></returns>
-        public static bool UrlHasExt(String url)
+        public static bool UrlHasExt(string url)
         {
-            if (strUtil.IsNullOrEmpty(url)) return false;
-            String[] arrItem = url.Split('/');
-            String lastPart = arrItem[arrItem.Length - 1];
-            return lastPart.IndexOf(".") >= 0;
+            if (StringUtil.IsNullOrEmpty(url))
+            {
+                return false;
+            }
+            var arrItem = url.Split('/');
+            var lastPart = arrItem[^1]; //arrItem[arrItem.Length - 1]
+            return lastPart.IndexOf(".", StringComparison.Ordinal) >= 0;
         }
         /// <summary>
-        /// ÌŞ³ıµô url µÄºó×ºÃû
+        /// å‰”é™¤æ‰ url çš„åç¼€å
         /// </summary>
-        /// <param name="rawUrl">Ô­Ê¼url</param>
-        /// <returns>·µ»Ø±»ÌŞ³ıµôºó×ºÃûµÄ url</returns>
-        public static String TrimUrlExt(String rawUrl)
+        /// <param name="rawUrl">åŸå§‹url</param>
+        /// <returns>è¿”å›è¢«å‰”é™¤æ‰åç¼€åçš„ url</returns>
+        public static string TrimUrlExt(string rawUrl)
         {
-            if (strUtil.IsNullOrEmpty(rawUrl)) return rawUrl;
-            int dotIndex = rawUrl.IndexOf(".");
-            if (dotIndex < 0) return rawUrl;
-            String[] arrItem = rawUrl.Split('.');
-            String ext = arrItem[arrItem.Length - 1];
-            if (ext.IndexOf('/') > 0) return rawUrl;
-            return strUtil.TrimEnd(rawUrl, ext).TrimEnd('.');
+            if (StringUtil.IsNullOrEmpty(rawUrl))
+            {
+                return rawUrl;
+            }
+            var dotIndex = rawUrl.LastIndexOf(".", StringComparison.Ordinal);  // æŸ¥æ‰¾æœ€åä¸€ä¸ªç‚¹ï¼Œè€Œä¸æ˜¯ç¬¬ä¸€ä¸ª
+            if (dotIndex < 0)
+            {
+                return rawUrl;
+            }
+            var arrItem = rawUrl.Split('.');
+            var ext = arrItem[^1]; //arrItem[arrItem.Length - 1]
+            return ext.IndexOf('/') > 0 ? rawUrl : StringUtil.TrimEnd(rawUrl, ext).TrimEnd('.');
         }
         /// <summary>
-        /// ÔÚ²»¿¼ÂÇºó×ºÃûµÄÇé¿öÏÂ£¬±È½ÏÁ½¸öÍøÖ·ÊÇ·ñÏàÍ¬
+        /// åœ¨ä¸è€ƒè™‘åç¼€åçš„æƒ…å†µä¸‹ï¼Œæ¯”è¾ƒä¸¤ä¸ªç½‘å€æ˜¯å¦ç›¸åŒ
         /// </summary>
         /// <param name="url1"></param>
         /// <param name="url2"></param>
         /// <returns></returns>
-        public static Boolean CompareUrlWithoutExt(String url1, String url2)
+        public static bool CompareUrlWithoutExt(string url1, string url2)
         {
-            if (strUtil.IsNullOrEmpty(url1) && strUtil.IsNullOrEmpty(url2)) return true;
-            if (strUtil.IsNullOrEmpty(url1) || strUtil.IsNullOrEmpty(url2)) return false;
+            if (StringUtil.IsNullOrEmpty(url1) && StringUtil.IsNullOrEmpty(url2))
+            {
+                return true;
+            }
+
+            if (StringUtil.IsNullOrEmpty(url1) || StringUtil.IsNullOrEmpty(url2))
+            {
+                return false;
+            }
             return TrimUrlExt(url1) == TrimUrlExt(url2);
         }
     }

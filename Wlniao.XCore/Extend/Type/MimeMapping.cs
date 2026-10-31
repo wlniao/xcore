@@ -1,9 +1,5 @@
 ﻿using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Linq;
-using System.Linq.Expressions;
-using System.Reflection;
 
 namespace Wlniao
 {
@@ -65,7 +61,7 @@ namespace Wlniao
 
             private static string GetFileName(string path)
             {
-                int num = path.LastIndexOfAny(_pathSeparatorChars);
+                var num = path.LastIndexOfAny(_pathSeparatorChars);
                 if (num < 0)
                 {
                     return path;
@@ -77,9 +73,9 @@ namespace Wlniao
             {
                 EnsureMapping();
                 fileName = GetFileName(fileName);
-                for (int i = 0; i < fileName.Length; i++)
+                for (var i = 0; i < fileName.Length; i++)
                 {
-                    if (fileName[i] == '.' && _mappings.TryGetValue(fileName.Substring(i), out string result))
+                    if (fileName[i] == '.' && _mappings.TryGetValue(fileName.Substring(i), out var result))
                     {
                         return result;
                     }

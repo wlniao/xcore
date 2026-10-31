@@ -19,150 +19,216 @@
     limitations under the License.
 
 ===============================================================================*/
-using Org.BouncyCastle.Asn1.Ocsp;
+
 using System;
-using System.Collections.Generic;
-using System.Linq;
+using System.IO;
+using System.Net;
 using System.Net.Http;
-using System.Net.Security;
-using System.Net.Sockets;
 using System.Text;
-using Wlniao.Handler;
+using System.Threading.Tasks;
 
 namespace Wlniao.Net
 {
     /// <summary>
     /// HTTP客户端
     /// </summary>
-    public class ApiClient
+    public static class ApiClient
     {
         /// <summary>
         /// 发起Get请求
         /// </summary>
         /// <param name="url">请求的Url</param>
+        /// <param name="webroxy">代理服务器地址</param>
         /// <returns></returns>
-        public static string Get(string url)
+        public static async Task<string> GetAsync(string url, string webroxy = null)
         {
-            var res = "";
-            var uri = new Uri(url);
-            if (!string.IsNullOrEmpty(XCore.Webroxy))
+            var logs = "";
+            try
             {
-                url = XCore.Webroxy + uri.PathAndQuery;
-            }
-            var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = XCore.ServerCertificateCustomValidationCallback };
-            using (var client = new System.Net.Http.HttpClient(handler))
-            {
-                var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, url);
-                if (!string.IsNullOrEmpty(XCore.Webroxy))
+                var uri = new Uri(url);
+                if (string.IsNullOrEmpty(webroxy))
+                {
+                    webroxy = XCore.Webroxy;
+                }
+
+                if (!string.IsNullOrEmpty(webroxy))
+                {
+                    url = webroxy + uri.PathAndQuery;
+                }
+
+                logs += "URL: " + url + Environment.NewLine;
+                
+                var request = new HttpRequestMessage(HttpMethod.Get, url);
+                request.Headers.TryAddWithoutValidation("User-Agent", "Wlniao/XCore");
+                
+                if (!string.IsNullOrEmpty(webroxy))
                 {
                     request.Headers.TryAddWithoutValidation("X-Webroxy", uri.Host);
                 }
-                client.SendAsync(request).ContinueWith((requestTask) =>
+
+                var response = await HttpClientManager.SharedInstance.SendAsync(request);
+                foreach (var hd in response.Headers)
                 {
-                    var response = requestTask.Result;
-                    response.Content.ReadAsStringAsync().ContinueWith((readTask) =>
-                    {
-                        res = readTask.Result;
-                    }).Wait();
-                }).Wait();
+                    logs += hd.Key + ": " + string.Join(",", hd.Value) + Environment.NewLine;
+                }
+                var content = await response.Content.ReadAsStringAsync();
+                
+                return content;
             }
-            return res;
+            catch (AggregateException e)
+            {
+                logs += e.InnerException?.Message;
+                Wlniao.Log.Loger.Debug(logs);
+                throw e.InnerException!;
+            }
+            catch(Exception e)
+            {
+                logs += e.Message;
+                Wlniao.Log.Loger.Debug(logs);
+                throw;
+            }
         }
+        
+        /// <summary>
+        /// 发起Get请求
+        /// </summary>
+        /// <param name="url">请求的Url</param>
+        /// <param name="webroxy">代理服务器地址</param>
+        /// <returns></returns>
+        public static string Get(string url, string webroxy = null)
+        {
+            return GetAsync(url, webroxy).GetAwaiter().GetResult();
+        }
+
         /// <summary>
         /// 发起Post请求
         /// </summary>
         /// <param name="url"></param>
         /// <param name="postData"></param>
         /// <param name="contentType"></param>
+        /// <param name="webroxy">代理服务器地址</param>
         /// <returns></returns>
-        public static string Post(string url, string postData, string contentType = "application/json")
+        public static async Task<string> PostAsync(string url, string postData, string contentType = "application/json", string webroxy = null)
         {
-            var uri = new Uri(url);
-            if (!string.IsNullOrEmpty(XCore.Webroxy))
+            var logs = "";
+            try
             {
-                url = XCore.Webroxy + uri.PathAndQuery;
-            }
-            var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = XCore.ServerCertificateCustomValidationCallback };
-            using (var client = new HttpClient(handler))
-            {
-                var stream = Convert.ToStream(string.IsNullOrEmpty(postData) ? new byte[0] : Encoding.UTF8.GetBytes(postData));
+                var uri = new Uri(url);
+                if (string.IsNullOrEmpty(webroxy))
+                {
+                    webroxy = XCore.Webroxy;
+                }
+                if (!string.IsNullOrEmpty(webroxy))
+                {
+                    url = webroxy + uri.PathAndQuery;
+                }
+                logs += "URL: " + url + Environment.NewLine;
+                
+                var stream = Wlniao.Convert.ToStream(string.IsNullOrEmpty(postData) ? Array.Empty<byte>() : Encoding.UTF8.GetBytes(postData));
                 var content = new StreamContent(stream);
-                client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Wlniao/XCore");
-                client.DefaultRequestHeaders.TryAddWithoutValidation("Content-Type", contentType);
-                if (!string.IsNullOrEmpty(XCore.Webroxy))
+                var request = new HttpRequestMessage(HttpMethod.Post, url)
                 {
-                    client.DefaultRequestHeaders.TryAddWithoutValidation("X-Webroxy", uri.Host);
-                }
-                var response = client.PostAsync(url, content).GetAwaiter().GetResult();
-                if (response.StatusCode == System.Net.HttpStatusCode.OK)
+                    Content = content
+                };
+                request.Headers.TryAddWithoutValidation("User-Agent", "Wlniao/XCore");
+                request.Headers.TryAddWithoutValidation("Content-Type", contentType);
+                if (!string.IsNullOrEmpty(webroxy))
                 {
-                    return response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                    request.Headers.TryAddWithoutValidation("X-Webroxy", uri.Host);
                 }
-                else
+                
+                var response = await HttpClientManager.SharedInstance.SendAsync(request);
+                foreach (var hd in response.Headers)
                 {
-                    throw new Exception("StatusCode:" + response.StatusCode + " " + response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+                    logs += hd.Key + ": " + string.Join(",", hd.Value) + Environment.NewLine;
                 }
+                return response.StatusCode == System.Net.HttpStatusCode.OK 
+                    ? await response.Content.ReadAsStringAsync() 
+                    : throw new Exception("StatusCode:" + response.StatusCode + " " + await response.Content.ReadAsStringAsync());
+            }
+            catch (AggregateException e)
+            {
+                logs += e.InnerException?.Message;
+                Wlniao.Log.Loger.Debug(logs);
+                throw e.InnerException!;
+            }
+            catch(Exception e)
+            {
+                logs += e.Message;
+                Wlniao.Log.Loger.Debug(logs);
+                throw;
             }
         }
+        
         /// <summary>
         /// 
         /// </summary>
         /// <param name="url"></param>
         /// <param name="stream"></param>
+        /// <param name="webroxy">代理服务器地址</param>
         /// <returns></returns>
-        public static string Post(string url, System.IO.Stream stream)
+        public static async Task<string> PostAsync(string url, System.IO.Stream stream, string webroxy = null)
         {
-            var str = "";
-            var err = "";
-            var uri = new Uri(url);
-            if (!string.IsNullOrEmpty(XCore.Webroxy))
+            try
             {
-                url = XCore.Webroxy + uri.PathAndQuery;
-            }
-            var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = XCore.ServerCertificateCustomValidationCallback };
-            using (var client = new HttpClient(handler))
-            {
+                var uri = new Uri(url);
+                if (string.IsNullOrEmpty(webroxy))
+                {
+                    webroxy = XCore.Webroxy;
+                }
+                if (!string.IsNullOrEmpty(webroxy))
+                {
+                    url = webroxy + uri.PathAndQuery;
+                }
+                
                 var request = new HttpRequestMessage(HttpMethod.Post, url);
                 request.Headers.Date = DateTime.UtcNow;
-                request.Headers.UserAgent.Add(new System.Net.Http.Headers.ProductInfoHeaderValue("Wlniao-XCore-XServer", "8.0.32"));
-                if (!string.IsNullOrEmpty(XCore.Webroxy))
+                request.Headers.UserAgent.Add(new System.Net.Http.Headers.ProductInfoHeaderValue("Wlniao-XCore-XServer", "10.0.0"));
+                if (!string.IsNullOrEmpty(webroxy))
                 {
                     request.Headers.TryAddWithoutValidation("X-Webroxy", uri.Host);
                 }
-                if (stream != null && stream.Length > 0)
+                if (stream is { Length: > 0 })
                 {
                     request.Content = new StreamContent(stream);
                 }
-                client.SendAsync(request).ContinueWith((requestTask) =>
-                {
-                    try
-                    {
-                        requestTask.Result.Content.ReadAsStringAsync().ContinueWith((readTask) =>
-                        {
-                            str = readTask.Result;
-                        }).Wait();
-                    }
-                    catch (AggregateException aex)
-                    {
-                        if (aex.InnerException != null)
-                        {
-                            if (aex.InnerException.InnerException != null)
-                            {
-                                err = aex.InnerException.InnerException.Message;
-                            }
-                            else
-                            {
-                                err = aex.InnerException.Message;
-                            }
-                        }
-                        else
-                        {
-                            err = aex.Message;
-                        }
-                    }
-                }).Wait();
+                
+                var response = await HttpClientManager.SharedInstance.SendAsync(request);
+                return await response.Content.ReadAsStringAsync();
             }
-            return str;
+            catch (AggregateException e)
+            {
+                throw e.InnerException!;
+            }
+            catch
+            {
+                throw;
+            }
+        }
+        
+        /// <summary>
+        /// 发起Post请求 (同步版本)
+        /// </summary>
+        /// <param name="url"></param>
+        /// <param name="postData"></param>
+        /// <param name="contentType"></param>
+        /// <param name="webroxy">代理服务器地址</param>
+        /// <returns></returns>
+        public static string Post(string url, string postData, string contentType = "application/json", string webroxy = null)
+        {
+            return PostAsync(url, postData, contentType, webroxy).GetAwaiter().GetResult();
+        }
+        
+        /// <summary>
+        /// (同步版本)
+        /// </summary>
+        /// <param name="url"></param>
+        /// <param name="stream"></param>
+        /// <param name="webroxy">代理服务器地址</param>
+        /// <returns></returns>
+        public static string Post(string url, System.IO.Stream stream, string webroxy = null)
+        {
+            return PostAsync(url, stream, webroxy).GetAwaiter().GetResult();
         }
 
     }

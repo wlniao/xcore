@@ -1,10 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-using System.Threading;
-using System.Net;
-using System.Net.Sockets;
-namespace Wlniao.Net.Dns
+﻿namespace Wlniao.Net.Dns
 {
     /// <summary>
     /// HINFO record class.
@@ -58,10 +52,10 @@ namespace Wlniao.Net.Dns
 			*/
 
             // CPU
-            string cpu = DnsTool.ReadCharacterString(reply, ref offset);
+            var cpu = DnsTool.ReadCharacterString(reply, ref offset);
 
             // OS
-            string os = DnsTool.ReadCharacterString(reply, ref offset);
+            var os = DnsTool.ReadCharacterString(reply, ref offset);
 
             return new DnsRecord_HINFO(name, cpu, os, ttl);
         }

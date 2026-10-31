@@ -23,6 +23,8 @@ using System;
 using System.Linq;
 using System.Collections.Generic;
 using System.Text;
+using Wlniao.IO;
+using Wlniao.Log;
 
 namespace Wlniao
 {
@@ -38,40 +40,42 @@ namespace Wlniao
         /// <summary>
         /// 环境变量内容
         /// </summary>
-        private static Dictionary<String, String> _env = null;
+        private static Dictionary<string, string> _env = null;
         /// <summary>
         /// 环境变量内容
         /// </summary>
-        private static Dictionary<String, String> _config = null;
+        private static Dictionary<string, string> _config = null;
         /// <summary>
         /// 
         /// </summary>
-        private static String _file = null;
+        private static string _file = null;
         /// <summary>
         /// 配置文件密钥
         /// </summary>
-		public static String Secret { get; set; }
+		public static string Secret { get; set; }
 		/// <summary>
 		/// 配置文件路径
 		/// </summary>
-		internal static String FileName
+		internal static string FileName
         {
             get
             {
-                if (_file == null)
+                if (_file != null)
                 {
-                    if (File.Exists(IO.PathTool.Map(XCore.FrameworkRoot, "xcore.dev.config")))
-                    {
-                        _file = IO.PathTool.Map(XCore.FrameworkRoot, "xcore.dev.config");
-                    }
-                    else
-                    {
-                        _file = IO.PathTool.Map(XCore.FrameworkRoot, "xcore.config");
-                    }
+                    return _file;
+                }
+                if (FileEx.Exists(IO.PathTool.Map(XCore.FrameworkRoot, "xcore.dev.config")))
+                {
+                    _file = IO.PathTool.Map(XCore.FrameworkRoot, "xcore.dev.config");
+                }
+                else
+                {
+                    _file = IO.PathTool.Map(XCore.FrameworkRoot, "xcore.config");
                 }
                 return _file;
             }
         }
+        
         /// <summary>
         /// 重置配置文件内容
         /// </summary>
@@ -86,7 +90,7 @@ namespace Wlniao
         /// <param name="key"></param>
         /// <param name="defaultValue"></param>
         /// <returns></returns>
-        public static String GetSetting(String key, String defaultValue = null)
+        public static string GetSetting(string key, string defaultValue = null)
         {
             var val = GetEnvironment(key.ToUpper());
             if (string.IsNullOrEmpty(val))
@@ -95,6 +99,7 @@ namespace Wlniao
             }
             return val;
         }
+
         /// <summary>
         /// 获取 ConfigFile 中某项的值
         /// </summary>
@@ -102,16 +107,21 @@ namespace Wlniao
         /// <param name="secret">SM4密钥</param>
         /// <param name="defaultValue">默认值</param>
         /// <returns>返回一个字符串值</returns>
-        public static String GetEncrypt(String key, String secret, String defaultValue = null)
+        public static string GetEncrypt(string key, string secret, string defaultValue = null)
         {
             var val = GetEnvironment(key.ToUpper());
-            if (string.IsNullOrEmpty(val))
+            if (string.IsNullOrEmpty(secret))
+            {
+                return string.IsNullOrEmpty(val) ? GetConfigs(key, defaultValue) : val;
+            }
+            else if (string.IsNullOrEmpty(val))
             {
                 val = GetConfigs(key);
                 if (string.IsNullOrEmpty(val))
                 {
                     return defaultValue;
                 }
+
                 if (string.IsNullOrEmpty(secret))
                 {
                     return val;
@@ -130,22 +140,24 @@ namespace Wlniao
                 }
             }
             else
-			{
-				var tmp = Encryptor.SM4DecryptECBFromHex(val, secret);
-				if (!string.IsNullOrEmpty(tmp))
-				{
-					val = tmp;
-				}
-			}
-			return val;
+            {
+                var tmp = Encryptor.SM4DecryptECBFromHex(val, secret);
+                if (!string.IsNullOrEmpty(tmp))
+                {
+                    val = tmp;
+                }
+            }
+
+            return val;
         }
+
         /// <summary>
         /// 获取 ConfigFile 中某项的值
         /// </summary>
         /// <param name="key">项的名称</param>
         /// <param name="defaultValue">默认值</param>
         /// <returns>返回一个字符串值</returns>
-        public static String GetConfigs(String key, String defaultValue = null)
+        public static string GetConfigs(string key, string defaultValue = null)
         {
             var val = GetEnvironment(key.ToUpper());
             if (string.IsNullOrEmpty(val))
@@ -154,11 +166,11 @@ namespace Wlniao
                 {
                     Read(FileName);
                 }
-                if (_config.ContainsKey(key))
+                if (_config != null && _config.TryGetValue(key, out var configs))
                 {
-                    return _config[key];
+                    return configs;
                 }
-                else if (_config.ContainsKey(key.ToUpper()))
+                else if (_config != null && _config.ContainsKey(key.ToUpper()))
                 {
                     return _config[key.ToUpper()];
                 }
@@ -182,29 +194,39 @@ namespace Wlniao
         /// <param name="key">项的名称</param>
         /// <param name="defaultValue">默认值</param>
         /// <returns>返回一个字符串值</returns>
-        private static String GetConfigsAutoWrite(String key, String defaultValue = null)
+        private static string GetConfigsAutoWrite(string key, string defaultValue = null)
         {
             if (_config == null)
             {
                 Read(FileName);
             }
-            if (_config.ContainsKey(key))
+            if (_config != null && _config.TryGetValue(key, out var write))
             {
-                return _config[key];
+                return write;
             }
-            else if (_config.ContainsKey(key.ToUpper()))
+            else if (_config != null && _config.ContainsKey(key.ToUpper()))
             {
                 return _config[key.ToUpper()];
             }
+            else if(string.IsNullOrEmpty(defaultValue))
+            {
+                lock (XCore.Lock)
+                {
+                    if (_config == null)
+                    {
+                        return string.IsNullOrEmpty(defaultValue) ? "" : defaultValue;
+                    }
+                    _config.Add(key, defaultValue);
+                    Write(_config, FileName);
+                }
+                return string.IsNullOrEmpty(defaultValue) ? "" : defaultValue;
+            }
             else
             {
-                if (!string.IsNullOrEmpty(defaultValue))
+                lock (XCore.Lock)
                 {
-                    lock (XCore.Lock)
-                    {
-                        _config.Add(key, defaultValue);
-                        try { Write(_config, FileName); } catch { }
-                    }
+                    _config.Add(key, defaultValue);
+                    Write(_config, FileName);
                 }
                 return string.IsNullOrEmpty(defaultValue) ? "" : defaultValue;
             }
@@ -215,7 +237,7 @@ namespace Wlniao
         /// <param name="key">项的名称</param>
         /// <param name="defaultValue">默认值</param>
         /// <returns>返回一个字符串值</returns>
-        public static String GetEnvironment(String key, String defaultValue = "")
+        public static string GetEnvironment(string key, string defaultValue = "")
         {
             if (_env == null || _env.Count == 0)
             {
@@ -229,14 +251,8 @@ namespace Wlniao
                     }
                 }
             }
-            if (_env.ContainsKey(key))
-            {
-                return _env[key];
-            }
-            else
-            {
-                return defaultValue;
-            }
+
+            return _env.GetValueOrDefault(key, defaultValue);
         }
         /// <summary>
         /// 设置 xcore.config 中某项的值
@@ -244,7 +260,7 @@ namespace Wlniao
         /// <param name="key">项的名称</param>
         /// <param name="value">项的值</param>
         /// <returns>返回结果</returns>
-        public static Boolean SetConfigs(String key, String value = "")
+        public static bool SetConfigs(string key, string value = "")
         {
             if (_config == null)
             {
@@ -260,7 +276,7 @@ namespace Wlniao
         /// <param name="value">项的值</param>
         /// <param name="secret">SM4密钥</param>
         /// <returns>返回结果</returns>
-        public static Boolean SetEncrypt(String key, String value, String secret)
+        public static bool SetEncrypt(string key, string value, string secret)
         {
             if (_config == null)
             {
@@ -279,17 +295,19 @@ namespace Wlniao
 		/// </summary>
 		/// <param name="key">项的名称</param>
 		/// <returns>返回结果</returns>
-		public static Boolean Remove(String key)
+		public static bool Remove(string key)
         {
-            if (_config != null)
+            if (_config == null)
             {
-                var tmpKey = _config.Keys.Where(o => o.ToUpper() == key.ToUpper()).FirstOrDefault();
-                if (!string.IsNullOrEmpty(tmpKey))
-                {
-                    _config.Remove(tmpKey);
-                    Write(_config, FileName);
-                }
+                return true;
             }
+            var tmpKey = _config.Keys.FirstOrDefault(o => string.Equals(o, key, StringComparison.CurrentCultureIgnoreCase));
+            if (string.IsNullOrEmpty(tmpKey))
+            {
+                return true;
+            }
+            _config.Remove(tmpKey);
+            Write(_config, FileName);
             return true;
         }
         /// <summary>
@@ -297,18 +315,11 @@ namespace Wlniao
         /// </summary>
         /// <param name="path">配置文件的路径(相对路径，相对于项目的根目录)</param>
         /// <returns>返回一个 Dictionary</returns>
-        public static void Read(String path)
+        public static void Read(string path)
         {
             lock (XCore.Lock)
             {
-                if (File.Exists(path))
-                {
-                    _config = cvt.ToDictionary(File.Read(path));
-				}
-                else
-				{
-					_config = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-				}
+                _config = FileEx.Exists(path) ? Convert.ToDictionary(FileEx.Read(path)) : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             }
         }
 
@@ -317,14 +328,14 @@ namespace Wlniao
         /// </summary>
         /// <param name="dic">一个 Dictionary</param>
         /// <param name="path">配置文件的路径(相对路径，相对于项目的根目录)</param>
-        public static bool Write(Dictionary<String, String> dic, String path)
+        public static bool Write(Dictionary<string, string> dic, string path)
         {
             try
             {
                 if (_config != null)
                 {
                     var sb = new StringBuilder();
-                    foreach (KeyValuePair<String, String> pair in _config.OrderBy(o => o.Key))
+                    foreach (var pair in _config.OrderBy(o => o.Key))
                     {
                         if (_config.ContainsKey("yaml"))
                         {
@@ -353,11 +364,15 @@ namespace Wlniao
                     {
                         path = IO.PathTool.Map(XCore.FrameworkRoot, "xcore.config");
                     }
-                    File.Write(path, sb.ToString(), true);
+                    FileEx.Write(path, sb.ToString(), true);
                     return true;
                 }
             }
-            catch { }
+            catch(Exception ex)
+            {
+                Loger.Error($"{ex.Message}{Environment.NewLine}{ex.StackTrace}");
+            }
+
             return false;
         }
     }

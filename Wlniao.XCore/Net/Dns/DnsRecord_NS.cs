@@ -1,9 +1,5 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Text;
-using System.Threading;
-using System.Net;
-using System.Net.Sockets;
+
 namespace Wlniao.Net.Dns
 {
     /// <summary>
@@ -39,7 +35,7 @@ namespace Wlniao.Net.Dns
         {
             // Name server name
 
-            string server = "";
+            var server = "";
             if (DnsTool.GetQName(reply, ref offset, ref server))
             {
                 return new DnsRecord_NS(name, server, ttl);
