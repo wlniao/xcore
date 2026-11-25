@@ -201,7 +201,7 @@ namespace Wlniao.Caching
             }
             catch (Exception e)
             {
-                Loger.Topic("xcore", "Caching.Redis.Get => " + e.Message, Log.LogLevel.Error);
+                RedisErrorLog.Topic("Caching.Redis.Get", "Caching.Redis.Get => " + e.Message);
             }
             return "";
         }
@@ -233,11 +233,11 @@ namespace Wlniao.Caching
             }
             catch (XCoreException e)
             {
-                Loger.Topic("xcore", e.Message, Log.LogLevel.Error);
+                RedisErrorLog.Topic("Caching.Redis.Set", e.Message);
             }
             catch (Exception e)
             {
-                Loger.Topic("xcore", "Caching.Redis.Set => " + e.Message, Log.LogLevel.Error);
+                RedisErrorLog.Topic("Caching.Redis.Set", "Caching.Redis.Set => " + e.Message);
             }
             return false;
         }
@@ -278,11 +278,11 @@ namespace Wlniao.Caching
             }
             catch (XCoreException e)
             {
-                Loger.Topic("xcore", e.Message, Log.LogLevel.Error);
+                RedisErrorLog.Topic("Caching.Redis.KeyDelete", e.Message);
             }
             catch (Exception e)
             {
-                Loger.Topic("xcore", "Caching.Redis.KeyDelete => " + e.Message, Log.LogLevel.Error);
+                RedisErrorLog.Topic("Caching.Redis.KeyDelete", "Caching.Redis.KeyDelete => " + e.Message);
             }
             return false;
         }
@@ -299,11 +299,11 @@ namespace Wlniao.Caching
             }
             catch (XCoreException e)
             {
-                Loger.Topic("xcore", e.Message, Log.LogLevel.Error);
+                RedisErrorLog.Topic("Caching.Redis.KeyExists", e.Message);
             }
             catch (Exception e)
             {
-                Loger.Topic("xcore", "Caching.Redis.KeyExists => " + e.Message, Log.LogLevel.Error);
+                RedisErrorLog.Topic("Caching.Redis.KeyExists", "Caching.Redis.KeyExists => " + e.Message);
             }
             return false;
 

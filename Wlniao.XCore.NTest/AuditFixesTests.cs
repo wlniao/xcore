@@ -5,9 +5,12 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Reflection;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Wlniao;
+using Wlniao.Log;
 using Wlniao.Caching;
 using Wlniao.Crypto;
 using Wlniao.IO;
@@ -306,10 +309,77 @@ public class AuditFixesTests
 [TestFixture]
 public class RedisConnectTimeoutTests
 {
+    private sealed class CapturingLogProvider : ILogProvider
+    {
+        public LogLevel Level => LogLevel.Error;
+        public List<string> Messages { get; } = new();
+        public void Debug(string message) { }
+        public void Info(string message) { }
+        public void Warn(string message) { }
+        public void Error(string message) => Messages.Add(message);
+        public void Fatal(string message) => Messages.Add(message);
+        public void Topic(string topic, string message, LogLevel logLevel, bool consoleWrite = true)
+        {
+            if (logLevel == LogLevel.Error)
+            {
+                Messages.Add(message);
+            }
+        }
+    }
+
     [Test]
     public void ConnectTimeout_IsBoundedConstant()
     {
         Assert.That(xcore::Wlniao.Net.RedisClient.ConnectTimeoutSeconds, Is.EqualTo(3), "连接超时默认 3 秒");
+    }
+
+    [Test]
+    public void ConnectionErrorLogs_AreThrottledPerCategory()
+    {
+        var redisType = typeof(xcore::Wlniao.Caching.Redis);
+        var connField = redisType.GetField("_connstr", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var throttleType = redisType.Assembly.GetType("Wlniao.Net.RedisErrorLog")!;
+        var states = (System.Collections.IDictionary)throttleType
+            .GetField("States", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+
+        var oldConn = connField.GetValue(null);
+        var oldProvider = Loger.LogProvider;
+        var oldRedisEnv = Environment.GetEnvironmentVariable("WLN_REDIS");
+        var oldIntervalEnv = Environment.GetEnvironmentVariable("WLN_REDIS_ERROR_LOG_INTERVAL");
+        try
+        {
+            states.Clear();
+            Environment.SetEnvironmentVariable("WLN_REDIS", "127.0.0.1:1");
+            Environment.SetEnvironmentVariable("WLN_REDIS_ERROR_LOG_INTERVAL", "1");
+            Config.ReloadEnvironment();
+            connField.SetValue(null, null);
+            xcore::Wlniao.Caching.Redis.Instance = null!;
+            var provider = new CapturingLogProvider();
+            Loger.SetLogger(provider);
+
+            Assert.That(xcore::Wlniao.Caching.Redis.Get("throttle-probe"), Is.Empty);
+            Assert.That(provider.Messages.Any(m => m.StartsWith("Caching.Redis.Get =>")), Is.True,
+                "首次失败必须立即输出，不能静默");
+
+            provider.Messages.Clear();
+            xcore::Wlniao.Caching.Redis.Get("throttle-probe");
+            Assert.That(provider.Messages, Is.Empty, "窗口内重复失败不应再输出");
+
+            Thread.Sleep(1100);
+            xcore::Wlniao.Caching.Redis.Get("throttle-probe");
+            Assert.That(provider.Messages.Any(m => m.StartsWith("Caching.Redis.Get =>") && m.Contains("suppressed")), Is.True,
+                "新窗口恢复输出时应带上被抑制条数");
+        }
+        finally
+        {
+            Loger.SetLogger(oldProvider);
+            connField.SetValue(null, oldConn);
+            xcore::Wlniao.Caching.Redis.Instance = null!;
+            Environment.SetEnvironmentVariable("WLN_REDIS", oldRedisEnv);
+            Environment.SetEnvironmentVariable("WLN_REDIS_ERROR_LOG_INTERVAL", oldIntervalEnv);
+            Config.ReloadEnvironment();
+            states.Clear();
+        }
     }
 
     [Test]

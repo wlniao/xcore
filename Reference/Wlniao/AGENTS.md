@@ -10,7 +10,8 @@
 1. 动手前读 `*.csproj`：确认 `TargetFramework`（`net8.0` / `net10.0`）以及是否开启 `PublishAot` / `IsAotCompatible`。AOT 会直接改变下面一半的写法。
 2. 改完跑 `dotnet build`。涉及加密、时间、证书、缓存、JSON 的改动，再跑 `dotnet test`。
 3. 新增或修改公共 API、改配置键名 → 同步更新 `Reference/Wlniao/*.md`（`dotnet build` 发现不了文档不同步）。
-4. 只改被要求的范围。跨模块重构、升级包版本、改 `Directory.Build.props` 先问。
+4. 升级 `Wlniao.XCore` / `Wlniao.AspNetCore` 依赖包版本时，从 gitee.com / github.com 的 `wlniao/xcore` 仓库（`https://gitee.com/wlniao/xcore`、`https://github.com/wlniao/xcore`）`Reference/Wlniao/` 同步 `Wlniao.XCore.md` 与 `Wlniao.AspNetCore.md` 覆盖本地副本，不要沿用旧版手册。
+5. 只改被要求的范围。跨模块重构、升级包版本、改 `Directory.Build.props` 先问。
 
 ## 2. 命令
 
@@ -22,7 +23,7 @@ dotnet publish -c Release -r linux-x64 -p:PublishAot=true     # AOT 发布
 dotnet list package --include-transitive                       # 核对实际引用的 Wlniao 版本
 ```
 
-> 最后一条显示的 Wlniao 版本若不是 10.0.8，先停下确认差异（重点看 `ApiResult`、
+> 最后一条显示的 Wlniao 版本若不是 10.0.9，先停下确认差异（重点看 `ApiResult`、
 > `XApiController` 报文形状、`AddBusiness` 的 AOT 标注、`TokenApi.Request` 的 AOT 签名），不要照本文硬套。
 
 ## 3. 边界

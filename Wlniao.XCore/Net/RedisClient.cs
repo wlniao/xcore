@@ -31,6 +31,56 @@ using Wlniao.Runtime;
 namespace Wlniao.Net
 {
     /// <summary>
+    /// Redis 错误日志节流：同一类失败在一个窗口内只输出一次，窗口内被抑制的条数在下次输出时附带。
+    /// </summary>
+    internal static class RedisErrorLog
+    {
+        private sealed class State
+        {
+            public long LastTicks;
+            public int Suppressed;
+        }
+
+        private static readonly Dictionary<string, State> States = new Dictionary<string, State>(StringComparer.Ordinal);
+        private static readonly object Sync = new object();
+
+        /// <summary>
+        /// 按类别（key）输出节流后的错误日志。
+        /// </summary>
+        /// <param name="key">日志类别，如 Caching.Redis.Get / RedisClient.Connect</param>
+        /// <param name="message">完整日志内容</param>
+        /// <param name="level">日志级别</param>
+        internal static void Topic(string key, string message, LogLevel level = LogLevel.Error)
+        {
+            var seconds = 180;
+            if (int.TryParse(Config.GetConfigs("WLN_REDIS_ERROR_LOG_INTERVAL"), out var configured) && configured > 0)
+            {
+                seconds = configured;
+            }
+            var intervalTicks = TimeSpan.FromSeconds(seconds).Ticks;
+            var now = DateTime.UtcNow.Ticks;
+            int suppressed;
+            lock (Sync)
+            {
+                if (!States.TryGetValue(key, out var state))
+                {
+                    state = new State();
+                    States.Add(key, state);
+                }
+                if (state.LastTicks > 0 && now - state.LastTicks < intervalTicks)
+                {
+                    state.Suppressed++;
+                    return;
+                }
+                state.LastTicks = now;
+                suppressed = state.Suppressed;
+                state.Suppressed = 0;
+            }
+            Loger.Topic("xcore", suppressed > 0 ? $"{message} (suppressed {suppressed} similar messages)" : message, level);
+        }
+    }
+
+    /// <summary>
     /// Redis客户端
     /// </summary>
     public class RedisClient : IDisposable
@@ -543,7 +593,7 @@ namespace Wlniao.Net
                 }
                 catch (Exception ex)
                 {
-                    Loger.Topic("xcore", $"Redis connect {endPoint} failed: {ex.Message}", LogLevel.Error);
+                    RedisErrorLog.Topic("RedisClient.Connect", $"Redis connect {endPoint} failed: {ex.Message}");
                     newsocket.Catch = true;
                     newsocket.Close();
                     newsocket.Dispose();

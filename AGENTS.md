@@ -3,7 +3,9 @@
 本文件面向**本仓库的维护者**（修改 XCore / AspNetCore / XCenter / Tasker 源码的人）。
 `Reference/Wlniao/AGENTS.md` 是分发给**业务项目使用者**的模板，不要与本文互相替换或合并。
 
-当前统一版本：**10.0.8**。目标框架：`net8.0` / `net10.0`。当前版本变更记录见 `CHANGELOG.md`。
+当前统一版本：**10.0.9**。目标框架：`net8.0` / `net10.0`。当前版本变更记录见 `CHANGELOG.md`。
+
+快速定位与测试套路见第 10 节；改代码前先按第 5、6 节确认边界。
 
 ## 1. 仓库结构
 
@@ -17,6 +19,19 @@
 | `Wlniao.XCore.AotCompatTest/` | NativeAOT 冒烟工程；**未加入 `Wlniao.XCore.sln`**，需单独构建 |
 | `Reference/Wlniao/` | 面向业务项目的 AI 接入材料：`AGENTS.md` 模板 + 三份参考手册 |
 | `CHANGELOG.md` / `Todo.md` | 发布说明与未处理事项；改公共 API 或行为时同步更新 |
+
+### 关键子目录速查（按需读，不必遍历全仓）
+
+| 路径 | 内容 |
+|---|---|
+| `Wlniao.XCore/Caching/` | `Cache` 门面 + `InMemory` / `FileCache`（带 L1）/ `Redis`；连接与失败日志在 `Redis.cs`，socket 池在 `Net/RedisClient.cs` |
+| `Wlniao.XCore/Net/` | `HttpClientManager` / `CustomHttpClientHandler` / `RedisClient` / `Dns/`（`DnsTool` 查询入口 + 各 RR 记录类型，共 20 个文件） |
+| `Wlniao.XCore/XServer/` | `XApi`、`XStorage`、`ApiSignGuard`（签名 / 时间窗 / 重放） |
+| `Wlniao.XCore/JsonContext.cs`、`Wlniao.XCenter/JsonContext.cs` | AOT 源生成登记；新增载荷类型两处都要检查 |
+| `Wlniao.AspNetCore/Middleware/` | `RateLimit*` / `RedisRateLimitBanStore`；XFF 默认行为在 `RateLimitMiddleware.cs` 的 `ClientIpResolver` |
+| `Wlniao.AspNetCore/Mvc/` | `XApiController` / `XCoreController` / `ResponseJson` |
+| `Wlniao.XCenter/XCenter/` | `Context`、`XAppController`、`XSession`、EMI 控制器 |
+| `Wlniao.Tasker/` | `Redis`（StackExchange.Redis，含常驻 `Trigger`/`Subscribe` 循环）、`Mqtt` |
 
 六个子目录各有一份 `Directory.Build.props`，把 `obj` / `bin` 重定向到临时目录。**不要改动这些文件，也不要删除 `.codebuddy/`（项目数据，不是缓存）**。
 
@@ -98,6 +113,10 @@ dotnet build Wlniao.XCore.AotCompatTest/Wlniao.XCore.AotCompatTest.csproj -p:Res
 | `DateTools.GetNow()` | 不与 `DateTime.Now/UtcNow` 混算 | 时区语义不一致 |
 | `Json(new { ... })` | 字典或具名 DTO | AOT 下输出 `{}` |
 | `TokenApi.Request<T>(..., new { ... }, ...)` | `dataJson` + `JsonTypeInfo<T>` | 10.0.8 起签名已移除 |
+| Redis 失败日志刷屏 | `RedisErrorLog.Topic(key, msg)`（默认 180 秒节流） | 直接 `Loger.Topic` 每次失败都写盘 |
+| 测试里改 env 后读不到新值 | `Config.ReloadEnvironment()` | `Config.GetConfigs` 读旧快照 |
+| 测试里把 `Redis.Instance` 置空 | `Redis.Instance = null!` | 可空测试工程 CS8625 警告 |
+| 跑测试仍看到旧行为 | 重建 XCore 本地包并带 `RestoreAdditionalProjectSources=/.nuget` | 测试实际引用的是缓存包 |
 
 ## 8. 提交规范
 
@@ -124,3 +143,14 @@ vX.Y.Z 简短主题
 | 本文没写的实现细节 | 源码与包内 XML 注释 |
 
 文档只写当前行为；看到「另有重载」时读源码确认签名，不要按 .NET 习惯推测参数顺序。
+
+## 10. 开发经验（快速定位 / 省 Token）
+
+- **先按日志消息定位，再读源码**：日志正文里的固定片段如 `Caching.Redis.Get =>`、`Redis connect {endpoint} failed`、`Tasker` 等，直接搜索比通读模块快。注意 `RedisClient.Connect` 只是 `RedisErrorLog` 的节流 key（出现在代码里），**不会出现在日志正文中**；`Loger.Topic("xcore", ...)` 的 topic 是输出通道，也不等于类名。
+- **Redis 连接只有两种触发方式**：`Caching.Redis` 是懒创建 + 每次调用按需重试（失败后 `_instance` 仍保留），**没有定时器后台重连**；真正的常驻循环只在 `Wlniao.Tasker/Redis.cs` 的 `Trigger()` / `Subscribe()`（`Task.Run` + `Task.Delay`，`nextconnect` 1 秒节流）。用户说「后台一直连」时先确认日志前缀归属。
+- **Redis 失败日志按类别节流**：`RedisErrorLog.Topic(key, msg)`（`Wlniao.XCore/Net/RedisClient.cs`）按 `Caching.Redis.Get` / `RedisClient.Connect` 等 key 限频，默认 180 秒；配置键 `WLN_REDIS_ERROR_LOG_INTERVAL`（秒，`<1` 或非法值回退默认 `180`）。新增 Redis 错误日志走它，不要直接 `Loger.Topic`；节流只影响日志，不要顺手改重试与返回值语义。
+- **测试工程没有 `InternalsVisibleTo`**：验证内部状态用公开 API + `Loger.SetLogger(captureProvider)` 捕获日志；必须重置的静态状态用反射（如 `Redis._connstr`、`Wlniao.Net.RedisErrorLog.States`），并在 `finally` 恢复 `Loger.SetLogger(old)`、环境变量与字段。
+- **环境变量与配置快照**：`Config.GetConfigs` 读 `_env` 快照，`Environment.SetEnvironmentVariable` 后要 `Config.ReloadEnvironment()`；`Config.GetSetting` 会回写 `xcore.config`，测试优先用 env + `GetConfigs`，结束时同样 `ReloadEnvironment()` 恢复。
+- **本地包顺序不能跳**：测试工程以 `ProjectReference` 引用 `Wlniao.AspNetCore`，但 AspNetCore 以 `PackageReference` 引用本地 `Wlniao.XCore` 包；只改 XCore 也要先 `dotnet build Wlniao.XCore/...` 生成包，再跑 `dotnet test ... -p:RestoreAdditionalProjectSources=/.nuget`，否则测的是旧 DLL。
+- **验证节奏**：先 `dotnet test ... --filter 'FullyQualifiedName~XxxTests'` 定点跑，再 `--no-build` 跑全套；改加密 / 时间 / 证书 / 缓存 / JSON / 签名必须跑全套（见第 2 节）。
+- **文档同步按改动类型走**：改配置键或默认值 → 代码默认值 + `Reference/Wlniao/Wlniao.XCore.md` 配置表与说明段 + `CHANGELOG.md` + `README.md` 升级差异表；改 AOT 载荷 → 两个 `JsonContext` + 手册；破坏性变更补迁移示例（见第 6 节）。

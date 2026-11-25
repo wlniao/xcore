@@ -2,6 +2,18 @@
 
 本文件记录 XCore / AspNetCore / XCenter / Tasker 四个包的统一版本变更，重点标注**破坏性变更**。版本号与各项目 csproj 保持一致。
 
+## 10.0.9
+
+Redis 失败日志节流与维护文档同步（XCore / AspNetCore / XCenter / Tasker 同步升至 10.0.9）。
+
+### 行为变更
+
+- **Redis 失败日志按类别节流**：`Caching.Redis.Get/Set/KeyDelete/KeyExists` 与 `RedisClient.Connect` 的 Error 日志同一类别在一个窗口内只输出一次，窗口默认 180 秒，可用 `WLN_REDIS_ERROR_LOG_INTERVAL`（秒，`<1` 或非法值回退默认 `180`）调整；被抑制的条数在窗口结束后首次输出时以 `(suppressed N similar messages)` 附带。首次失败仍立即输出；只影响日志频率，不改变连接重试与返回值语义。
+
+### 其它
+
+- 根目录 `AGENTS.md` 新增关键子目录速查与第 10 节开发经验（日志前缀定位、Redis 连接触发方式、本地包构建顺序等）。
+
 ## 10.0.8
 
 NativeAOT / 裁剪场景 JSON 数据丢失修复与 API 收紧（XCore / AspNetCore / XCenter / Tasker 同步升至 10.0.8）。
