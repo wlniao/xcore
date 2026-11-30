@@ -23,7 +23,7 @@ dotnet publish -c Release -r linux-x64 -p:PublishAot=true     # AOT 发布
 dotnet list package --include-transitive                       # 核对实际引用的 Wlniao 版本
 ```
 
-> 最后一条显示的 Wlniao 版本若不是 10.0.9，先停下确认差异（重点看 `ApiResult`、
+> 最后一条显示的 Wlniao 版本若不是 10.0.10，先停下确认差异（重点看 `ApiResult`、
 > `XApiController` 报文形状、`AddBusiness` 的 AOT 标注、`TokenApi.Request` 的 AOT 签名），不要照本文硬套。
 
 ## 3. 边界

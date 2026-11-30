@@ -25,6 +25,7 @@ using System.Text;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
+using System.Threading.Tasks;
 using Wlniao.Log;
 using Wlniao.Runtime;
 
@@ -544,19 +545,25 @@ namespace Wlniao.Net
                 };
                 try
                 {
-                    // ConnectAsync 配合 CancellationToken 限定连接（含 DNS 解析）耗时；
-                    // SendTimeout/ReceiveTimeout 只作用于收发，无法约束 Connect
-                    using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(ConnectTimeoutSeconds)))
+                    // 不使用带 CancellationToken 的 ConnectAsync 重载：.NET 10 之前，取消与连接完成竞态时
+                    // 它可能“成功返回但 socket 未连接”（dotnet/runtime#75889），会把可达的 Redis 误判为
+                    // connect failed。超时改由独立计时任务 + 关闭 socket 实现，SendTimeout/ReceiveTimeout
+                    // 只约束收发，无法约束 Connect。
+                    var connectTask = newsocket.ConnectAsync(endPoint);
+                    using (var cts = new CancellationTokenSource())
                     {
-                        try
+                        var timeoutTask = Task.Delay(TimeSpan.FromSeconds(ConnectTimeoutSeconds), cts.Token);
+                        if (Task.WhenAny(connectTask, timeoutTask).GetAwaiter().GetResult() != connectTask)
                         {
-                            newsocket.ConnectAsync(endPoint, cts.Token).GetAwaiter().GetResult();
-                        }
-                        catch (OperationCanceledException) when (cts.IsCancellationRequested)
-                        {
+                            // 关闭 socket 让未完成的 ConnectAsync 立即失败；观察异常避免 UnobservedTaskException
+                            _ = connectTask.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                            newsocket.Dispose();
                             throw new XCoreException($"Redis: 连接 {endPoint} 超时（{ConnectTimeoutSeconds} 秒）", 500);
                         }
+                        cts.Cancel();
                     }
+                    // connectTask 已完成，真实 socket 异常在这里抛出
+                    connectTask.GetAwaiter().GetResult();
                     if (!newsocket.Connected)
                     {
                         newsocket.Close();

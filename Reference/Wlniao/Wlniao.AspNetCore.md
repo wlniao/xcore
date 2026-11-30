@@ -1,7 +1,7 @@
 # Wlniao.AspNetCore · API 参考手册
 
 > 参考手册，不是 `AGENTS.md`。执行约定见项目根 `AGENTS.md`；通用工具见 `Wlniao.XCore.md`；**限流/封禁见 `Wlniao.AspNetCore.RateLimit.md`**。
-> 依据源码版本 **10.0.9**。签名以源码与包内 XML 注释为准，省略部分重载。
+> 依据源码版本 **10.0.10**。签名以源码与包内 XML 注释为准，省略部分重载。
 
 ## 0. 包与兼容边界
 

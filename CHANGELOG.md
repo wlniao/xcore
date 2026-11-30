@@ -2,6 +2,18 @@
 
 本文件记录 XCore / AspNetCore / XCenter / Tasker 四个包的统一版本变更，重点标注**破坏性变更**。版本号与各项目 csproj 保持一致。
 
+## 10.0.10
+
+修复 Redis 连接在 .NET 8 上的 `connect failed` 误报（XCore / AspNetCore / XCenter / Tasker 同步升至 10.0.10）。
+
+### 修复
+
+- **`connect failed` 误报**：`RedisClient` 连接超时不再使用带 `CancellationToken` 的 `Socket.ConnectAsync` 重载。该重载在 .NET 10 之前存在取消/完成竞态（dotnet/runtime#75889），可达的 Redis 也可能“连接成功但 `Socket.Connected == false`”，被误判为 `Redis connection configuration error: connect failed`。现改为独立计时任务 + 超时关闭 socket，超时语义与 3 秒常量不变。
+
+### 其它
+
+- 四包版本及内部 `PackageReference` 统一升至 10.0.10；文档版本基线同步。
+
 ## 10.0.9
 
 Redis 失败日志节流与维护文档同步（XCore / AspNetCore / XCenter / Tasker 同步升至 10.0.9）。

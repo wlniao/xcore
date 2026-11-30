@@ -1,7 +1,7 @@
 # Wlniao.XCore · API 参考手册
 
 > 本文是**参考手册**，不是 `AGENTS.md`。执行约定（该做什么、不该做什么）见项目根 `AGENTS.md`。
-> 依据源码版本 **10.0.9**（`dotnet list package --include-transitive` 可核对实际引用版本）。
+> 依据源码版本 **10.0.10**（`dotnet list package --include-transitive` 可核对实际引用版本）。
 > 签名以源码与包内 XML 注释为准；本文省略了部分重载，标注「另有重载」处请自行确认。
 
 ## 0. 包与兼容边界
@@ -367,7 +367,7 @@ string CachePath { get; set; }                           // file 后端目录
 
 > Redis 后端的 `Exists` / `Del` 返回值已按 RESP 整数回复（`:1`/`:0`）正确判定；此前 `KeyExists`/`KeyDelete` 对成功场景恒返回 `false`。
 >
-> `Wlniao.Net.RedisClient.ConnectTimeoutSeconds`（`public const int`，默认 `3` 秒）约束 TCP 连接耗时；`SocketTimeoutSeconds` 只约束收发，池满等待上限为 `GetConnectionMaxWaitSeconds`（5 秒）。连接失败会写入 `xcore` Topic 的 Error 日志。
+> `Wlniao.Net.RedisClient.ConnectTimeoutSeconds`（`public const int`，默认 `3` 秒）约束 TCP 连接耗时；`SocketTimeoutSeconds` 只约束收发，池满等待上限为 `GetConnectionMaxWaitSeconds`（5 秒）。连接失败会写入 `xcore` Topic 的 Error 日志。连接超时由独立计时任务实现并关闭 socket，**不使用带 `CancellationToken` 的 `ConnectAsync` 重载**，避免 .NET 10 之前取消/完成竞态把可达 Redis 误报为 `connect failed`。
 >
 > 失败日志按类别节流：`Caching.Redis.Get/Set/KeyDelete/KeyExists` 与 `RedisClient.Connect` 各用一个窗口，窗口内只输出首条，被抑制条数在下一条以 `(suppressed N similar messages)` 附带。窗口长度由 `WLN_REDIS_ERROR_LOG_INTERVAL` 配置（秒，默认 `180`，`<1` 或非法值回退默认 `180`）。**只限频，不跳过连接重试**：每次缓存调用仍会发起连接尝试。
 
