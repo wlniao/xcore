@@ -191,7 +191,6 @@ namespace Wlniao.XServer
                         {
                             logs += "\n <<< " + rlt.message;
                         }
-                        //log.Origin(apinode, "msgid:" + traceid + "," + uri.AbsolutePath + "[" + DateTime.UtcNow.Subtract(start).TotalMilliseconds.ToString("F2") + "ms]\n <<< " + rlt.message);
                     }
                     else
                     {

@@ -94,12 +94,12 @@ namespace Wlniao.Middleware
         }
         
         /// <summary>
-        /// 
+        /// 统一处理异常：开发环境写入调试响应头，并按请求类型返回 JSON 或 HTML 错误页。
         /// </summary>
-        /// <param name="context"></param>
-        /// <param name="options"></param>
-        /// <param name="message"></param>
-        /// <returns></returns>
+        /// <param name="context">当前 HTTP 上下文。</param>
+        /// <param name="options">错误处理选项，决定响应状态码。</param>
+        /// <param name="message">异常摘要，仅在开发环境用于调试响应头。</param>
+        /// <returns>异步写入响应后的任务。</returns>
         private static Task HandleExceptionAsync(HttpContext context, ErrorHandlingOptions options, string message)
         {
             // 仅开发环境回传异常摘要，生产环境依赖日志排查，避免内部信息经响应头泄露
@@ -125,7 +125,6 @@ namespace Wlniao.Middleware
 
             if (context.Request.Method == "POST" || context.Request.Query.ContainsKey("do"))
             {
-                // context.Response.ContentType = "text/json";
                 context.Response.StatusCode = options.StatusCode;
                 // 基于 Dictionary<string, string> 源生成（JsonContext）做零反射序列化，AOT / 裁剪安全，无需 Requires* 或抑制特性
                 var payload = new Dictionary<string, string>
@@ -137,7 +136,6 @@ namespace Wlniao.Middleware
             }
             else
             {
-                // context.Response.ContentType = "text/html;charset=utf-8";
                 return context.Response.WriteAsync(XCoreController.ErrorHtml.Replace("{{errorTitle}}", "错误").Replace("{{errorIcon}}", XCoreController.ErrorIcon).Replace("{{errorMsg}}", "系统异常，稍后可尝试重新提交"));
             }
         }

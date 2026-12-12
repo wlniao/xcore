@@ -857,14 +857,6 @@ namespace Wlniao
         /// <returns></returns>
         public static byte[] HexStringToBytes(string hexString)
         {
-            //byte[] msg1 = System.Text.UTF8Encoding.UTF8.GetBytes(data);
-            //string hexString = BytesToHexString(msg1);
-            //byte[] returnBytes = new byte[hexString.Length / 2];
-            //for (int i = 0; i < returnBytes.Length; i++)
-            //{
-            //    returnBytes[i] = System.Convert.ToByte(hexString.Substring(i * 2, 2), 10);
-            //}
-            //return returnBytes;
             if ((hexString.Length % 2) != 0)
             {
                 hexString += " ";

@@ -570,7 +570,7 @@ namespace Wlniao.Net.Dns
                 position += b.Length;
             }
 
-            // Terminate domain (see note above)
+            // 以零长度标签（根标签）结束域名 QNAME
             buffer[position++] = (byte)0;
 
             // Set QTYPE 

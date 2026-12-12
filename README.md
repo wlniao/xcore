@@ -109,18 +109,24 @@ var response = Net.ApiClient.Get("https://api.example.com/data");
 | [`Wlniao.XCore.md`](Reference/Wlniao/Wlniao.XCore.md) | `Reference/Wlniao/Wlniao.XCore.md` | **参考手册**：`Wlniao.XCore` 的签名、配置项、反例 |
 | [`Wlniao.AspNetCore.md`](Reference/Wlniao/Wlniao.AspNetCore.md) | `Reference/Wlniao/Wlniao.AspNetCore.md` | **参考手册**：`Wlniao.AspNetCore` 的宿主、控制器、报文 |
 | [`Wlniao.AspNetCore.RateLimit.md`](Reference/Wlniao/Wlniao.AspNetCore.RateLimit.md) | `Reference/Wlniao/Wlniao.AspNetCore.RateLimit.md` | **限流专项手册**：动态封禁、解封时间、响应后检查器、Redis 存储 |
+| [`Wlniao.XCenter.md`](Reference/Wlniao/Wlniao.XCenter.md) | `Reference/Wlniao/Wlniao.XCenter.md` | **参考手册**：`Wlniao.XCenter` 的出站签名、上下文、AOT 严格诊断 |
+| [`Wlniao.Tasker.md`](Reference/Wlniao/Wlniao.Tasker.md) | `Reference/Wlniao/Wlniao.Tasker.md` | **参考手册**：`Wlniao.Tasker` 的常驻循环、Redis 日志节流、MQTT |
+
+自 **10.0.11** 起，四个 NuGet 包另附带 `skills/<name>/SKILL.md`：`wlniao-xcore`、`wlniao-aspnetcore`、`wlniao-xcenter`、`wlniao-tasker`，与包版本绑定。`dotnet restore` 后技能随包落到 `~/.nuget/packages/<包id>/<版本>/skills/`，可用 `dotnet-inspect` 发现，再用 `dotnet-package-skills install` 复制到 `.agents/skills/` 并提交 git。**包内版本优先于手工下载的 `Reference/Wlniao/` 副本**；未引用 `Wlniao.AspNetCore` 的项目不要装入 Web 相关技能。下面的 curl 命令仅作为无包场景的兜底。
+
+推荐流程：先用 `dotnet-inspect <包名或项目文件>` 列出依赖里夹带的技能（名称、版本、简介、路径），确认后再执行 `dotnet-package-skills install` 把需要的技能复制到 `.agents/skills/` 并提交 git。`SKILL.md` 已自包含：高频签名、配置项、反例与自检都在技能正文里，NuGet 包不再夹带 `reference/` 手册。仓库里的 `Reference/Wlniao/` 仅保留给无法使用包内技能的老工具，后续逐步退役。
 
 在**业务项目根目录**执行（`sh` / `bash` / Git Bash / WSL），目录会自动创建。**境内推荐从 Gitee 下载**（直连快、无需代理）：
 
 ```bash
-BASE=https://gitee.com/wlniao/xcore/raw/master/Reference/Wlniao; mkdir -p Reference/Wlniao; [ ! -f AGENTS.md ] && curl -fsSL "$BASE/AGENTS.md" -o AGENTS.md; for f in Wlniao.XCore.md Wlniao.AspNetCore.md Wlniao.AspNetCore.RateLimit.md; do curl -fsSL "$BASE/$f" -o "Reference/Wlniao/$f"; done
+BASE=https://gitee.com/wlniao/xcore/raw/master/Reference/Wlniao; mkdir -p Reference/Wlniao; [ ! -f AGENTS.md ] && curl -fsSL "$BASE/AGENTS.md" -o AGENTS.md; for f in Wlniao.XCore.md Wlniao.AspNetCore.md Wlniao.AspNetCore.RateLimit.md Wlniao.XCenter.md Wlniao.Tasker.md; do curl -fsSL "$BASE/$f" -o "Reference/Wlniao/$f"; done
 ```
 
 境外或可直连 GitHub 的环境，把 `BASE` 换为 `https://raw.githubusercontent.com/wlniao/xcore/master/Reference/Wlniao` 即可。Windows PowerShell 中 `curl` 是 `Invoke-WebRequest` 的别名，请改用 `curl.exe`。
 
 未引用 `Wlniao.AspNetCore` 的项目，执行后删掉 `Reference/Wlniao/Wlniao.AspNetCore.md` 和 `Reference/Wlniao/Wlniao.AspNetCore.RateLimit.md` 即可（`AGENTS.md` 已把 Web 相关约定集中在 §6，删掉该节即可）。
 
-> ⚠️ 四个文件要按上表的**落位**分别放置——`AGENTS.md` 用 `Reference/Wlniao/Wlniao.XCore.md` 这样的相对路径指路，
+> ⚠️ 六个文件要按上表的**落位**分别放置——`AGENTS.md` 用 `Reference/Wlniao/Wlniao.XCore.md` 这样的相对路径指路，
 > 路径或文件名对不上等于断链；也**不要**把手册拼接成一个文件（章节编号与同名小节会冲突）。
 
 ### 升级需留意的行为差异
@@ -140,10 +146,12 @@ BASE=https://gitee.com/wlniao/xcore/raw/master/Reference/Wlniao; mkdir -p Refere
 | `TokenApi.Request`（XCenter） | 参数 `object data` 改为 `string dataJson, JsonTypeInfo<T> dataInfo`，与 `XApi.Request` 对齐 | 调用方需先序列化请求体并传源生成元数据；详见 `CHANGELOG.md` 10.0.8 与 `Wlniao.XCenter/README.md` |
 | AOT 严格诊断（XCenter） | 引用 `XCenter.Context` 即启用 `Json.StrictTrimDiagnostics = true` | AOT / 裁剪下未登记类型快速失败（CoreCLR 不变）；匿名类型参数应改为字典或登记 DTO |
 | Redis 失败日志节流 | `Caching.Redis.*` / `RedisClient.Connect` 的 Error 日志按类别限频，默认每 180 秒一条，抑制条数在下一条附带 | 可用 `WLN_REDIS_ERROR_LOG_INTERVAL`（秒）调整；只减少日志，不改变连接重试与缓存返回值；详见 `CHANGELOG.md` 10.0.9 |
+| Minimal API 端点方案 | 新增 `Wlniao.Endpoints` 并行基类与 `ApiEndpoint.Handler<T>`，MVC 控制器公开 API 不变 | 可继续用 `MapControllers`，也可用 `MapGet`/`MapPost` 映射同一套响应约定；详见 `CHANGELOG.md` 10.0.11 与 `Wlniao.AspNetCore.md` |
+| 包内 AI 技能（10.0.11 起） | 四包附带 `skills/**/SKILL.md`，与包版本绑定 | 不改变运行时行为；`restore` 后技能随包落地，入仓用 `dotnet-package-skills install`，包内版本优先于 curl 下载的副本 |
 
 ### 维护约定（文档贡献者）
 
-- 本文档组按 `Wlniao.XCore` / `Wlniao.AspNetCore` **10.0.10** 编写；改公共 API 时同步更新对应文件（`dotnet build` 不会发现文档不同步）。
+- 本文档组按 `Wlniao.XCore` / `Wlniao.AspNetCore` **10.0.11** 编写；改公共 API 时同步更新对应文件（`dotnet build` 不会发现文档不同步）。
 - 新增 API 补三处：手册的签名段落、反例对照（如有坑）、`AGENTS.md` 的自检清单（如属高频误用）。
 - AOT 标注必须与源码一致：源码标了 `[RequiresUnreferencedCode]` / `[RequiresDynamicCode]` 的 API，手册里必须写明。
 - 手册只写「当前行为」，不写历史；泛型类型名用反引号包裹，不要写 `&lt;T&gt;` 实体；签名要能直接编译，不要省略参数名。

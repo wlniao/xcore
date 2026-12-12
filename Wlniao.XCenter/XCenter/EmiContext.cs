@@ -106,10 +106,6 @@ namespace Wlniao.XCenter
                     apptoken = string.IsNullOrEmpty(ctx.token) && string.IsNullOrEmpty(ctx.app_token) ? XCenterAppToken : (string.IsNullOrEmpty(ctx.app_token) ? Encryptor.Md5Encryptor16(ctx.app + ":" + ctx.token).ToLower() : ctx.app_token),
                     https = true
                 };
-                //if (!string.IsNullOrEmpty(EmiDomain))
-                //{
-                //    emi.domain = EmiDomain;
-                //}
                 if (!string.IsNullOrEmpty(ctx.message))
                 {
                     emi.message = ctx.message;

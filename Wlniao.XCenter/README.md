@@ -33,3 +33,7 @@ var result = TokenApi.Request<ResultDto>("node", url, token, requestJson, MyJson
 ```
 
 另外，引用 `Wlniao.XCenter.Context` 会启用 `Json.StrictTrimDiagnostics = true`：AOT / 裁剪下未登记类型快速失败，CoreCLR 下行为不变。详见根目录 `CHANGELOG.md` 10.0.8。
+
+## AI 技能
+
+本包自 10.0.11 起附带 `skills/wlniao-xcenter/SKILL.md`，覆盖 `TokenApi.Request<T>` 的 `dataJson` + `JsonTypeInfo<T>` 签名、引用 `Context` 后的 AOT 严格诊断与输出序列化约定。随包版本分发，可用 `dotnet-inspect` 发现、`dotnet-package-skills install` 入仓到 `.agents/skills/`。完整签名、配置与反例已内嵌到技能正文；仓库里的 `Reference/Wlniao/Wlniao.XCenter.md` 仅给老工具兜底，不再随包分发。

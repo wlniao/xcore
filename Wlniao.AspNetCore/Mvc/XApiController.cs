@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using Microsoft.AspNetCore.Mvc;
+using Wlniao.AspNetCore.Shared;
+using Wlniao.Endpoints;
 
 namespace Wlniao.Mvc
 {
     /// <summary>
-    /// XApi基础Controller
+    /// XApi基础Controller：协议逻辑与 Minimal API 端点共用 XApiSupport
     /// </summary>
     public class XApiController : XCoreController
     {
@@ -25,89 +28,13 @@ namespace Wlniao.Mvc
         [NonAction]
         public IActionResult? Check(Func<Dictionary<string, object>, IActionResult> func)
         {
-            try
+            IActionResult? callbackResult = null;
+            var reply = XApiSupport.Check(token, result, Support, req =>
             {
-                var sign = PostRequest("sign");
-                var data = PostRequest("data");
-                var timestamp = PostRequest("timestamp");
-                if (string.IsNullOrEmpty(token))
-                {
-                    result.data = "200";
-                    result.message = "通讯密钥未配置，请先配置token";
-                }
-                else if (string.IsNullOrEmpty(data))
-                {
-                    result.data = "202";
-                    result.message = "缺少参数，data不能为空";
-                }
-                else if (string.IsNullOrEmpty(sign))
-                {
-                    result.data = "202";
-                    result.message = "缺少参数，sign不能为空";
-                }
-                else if (string.IsNullOrEmpty(timestamp))
-                {
-                    result.data = "202";
-                    result.message = "缺少参数，timestamp不能为空";
-                }
-                else if (!XServer.ApiSignGuard.IsTimestampValid(Convert.ToLong(timestamp), DateTools.GetUnix()))
-                {
-                    result.code = "203";
-                    result.message = "请求时间戳超出允许窗口";
-                }
-                else if (!XServer.ApiSignGuard.FixedTimeEquals(Encryptor.SM3Encrypt(timestamp + data + token), sign))
-                {
-                    result.code = "205";
-                    result.message = "请求错误，签名验证失败";
-                }
-                else if (!XServer.ApiSignGuard.TryAcceptOnce(sign, DateTools.GetUnix()))
-                {
-                    result.code = "208";
-                    result.message = "请求已处理过，请勿重放";
-                }
-                else
-                {
-                    var json = Encryptor.SM4DecryptECBFromHex(data, token);
-                    if (string.IsNullOrEmpty(json) && !string.IsNullOrEmpty(data))
-                    {
-                        result.code = "206";
-                        result.message = "数据解密失败，请检查通讯密钥";
-                    }
-                    else
-                    {
-                        var req = new Dictionary<string, object>();
-                        try
-                        {
-                            foreach (var kv in Wlniao.Json.DeserializeToDic(json))
-                            {
-                                req.TryAdd(kv.Key, kv.Value);
-                            }
-                        }
-                        catch (Exception dex)
-                        {
-                            Log.Loger.Debug("XApi request deserialize: " + dex.Message);
-                        }
-                        if (req == null && !string.IsNullOrEmpty(data))
-                        {
-                            result.code = "207";
-                            result.message = "远端收到请求，但反序列化失败";
-                        }
-                        else
-                        {
-                            return func?.Invoke(req ?? []);
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                result.code = "401";
-                // 不把内部异常原文回给客户端（可能泄露路径/类型信息）
-                result.message = "请求处理失败";
-                Log.Loger.Error(ex.Message);
-            }
-            result.sign = XServer.ApiSignGuard.SignResponse(result.data?.ToString() ?? "", token);
-            return Json(result);
+                callbackResult = func?.Invoke(req);
+                return ReplySupport.ToReply(callbackResult);
+            });
+            return callbackResult ?? ReplySupport.ToActionResult(reply);
         }
         /// <summary>
         /// 输出数据并标记为成功
@@ -118,8 +45,7 @@ namespace Wlniao.Mvc
         [NonAction]
         public IActionResult OutSuccess(object obj, bool tips)
         {
-            result.tips = tips;
-            return OutSuccess(obj);
+            return ReplySupport.ToActionResult(XApiSupport.OutSuccess(obj, tips, token, result), Encoding.UTF8);
         }
         /// <summary>
         /// 输出数据并标记为成功
@@ -129,38 +55,7 @@ namespace Wlniao.Mvc
         [NonAction]
         public IActionResult OutSuccess(object obj)
         {
-            result.code = "0";
-            result.data = obj;
-            result.success = true;
-            string? txt;
-            if (obj == null)
-            {
-                txt = "";
-            }
-            else if (obj is string)
-            {
-                txt = obj.ToString();
-            }
-            else
-            {
-                txt = ResponseJson.Serialize(obj);
-            }
-            var enc = Encryptor.SM4EncryptECBToHex(txt!, token);
-            var dic = new Dictionary<string, object>
-            {
-                { "node", result.node },
-                { "code", result.code },
-                { "tips", result.tips },
-                { "data", enc },
-                { "sign", XServer.ApiSignGuard.SignResponse(enc, token) },
-                { "success", result.success },
-                { "message", string.IsNullOrEmpty(result.message) ? (result.success ? "success" : "unkown error") : result.message }
-            };
-            if (!string.IsNullOrEmpty(result.debuger))
-            {
-                dic.Add("debuger", result.debuger);
-            }
-            return Json(dic);
+            return ReplySupport.ToActionResult(XApiSupport.OutSuccess(obj, token, result), Encoding.UTF8);
         }
         /// <summary>
         /// 输出默认result对象
@@ -170,24 +65,7 @@ namespace Wlniao.Mvc
         [NonAction]
         public IActionResult OutSuccess(string str)
         {
-            result.code = "0";
-            result.success = true;
-            var enc = Encryptor.SM4EncryptECBToHex(str, token);
-            var dic = new Dictionary<string, object>
-            {
-                { "node", result.node },
-                { "code", result.code },
-                { "tips", result.tips },
-                { "data", enc },
-                { "sign", XServer.ApiSignGuard.SignResponse(enc, token) },
-                { "success", result.success },
-                { "message", string.IsNullOrEmpty(result.message) ? (result.success ? "success" : "unkown error") : result.message }
-            };
-            if (!string.IsNullOrEmpty(result.debuger))
-            {
-                dic.Add("debuger", result.debuger);
-            }
-            return Json(dic);
+            return ReplySupport.ToActionResult(XApiSupport.OutSuccess(str, token, result), Encoding.UTF8);
         }
 
         /// <summary>
@@ -199,14 +77,7 @@ namespace Wlniao.Mvc
         [NonAction]
         public IActionResult OutMessage(string message, string code = null)
         {
-            result.tips = true;
-            result.success = false;
-            result.message = message;
-            if (!string.IsNullOrEmpty(code))
-            {
-                result.code = code;
-            }
-            return OutDefault();
+            return ReplySupport.ToActionResult(XApiSupport.OutMessage(message, code, token, result), Encoding.UTF8);
         }
 
         /// <summary>
@@ -216,39 +87,7 @@ namespace Wlniao.Mvc
         [NonAction]
         public IActionResult OutDefault()
         {
-            string? txt;
-            if (result.data == null)
-            {
-                txt = "";
-            }
-            else if (result.data is string)
-            {
-                txt = result.data.ToString();
-            }
-            else
-            {
-                txt = ResponseJson.Serialize(result.data);
-            }
-            if (string.IsNullOrEmpty(result.code))
-            {
-                result.code = "1";
-            }
-            var enc = Encryptor.SM4EncryptECBToHex(txt!, token);
-            var dic = new Dictionary<string, object>
-            {
-                { "node", result.node },
-                { "code", result.code },
-                { "tips", result.tips },
-                { "data", enc },
-                { "sign", XServer.ApiSignGuard.SignResponse(enc, token) },
-                { "success", result.success },
-                { "message", string.IsNullOrEmpty(result.message) ? (result.success ? "success" : "unkown error") : result.message }
-            };
-            if (!string.IsNullOrEmpty(result.debuger))
-            {
-                dic.Add("debuger", result.debuger);
-            }
-            return Json(dic);
+            return ReplySupport.ToActionResult(XApiSupport.OutDefault(token, result), Encoding.UTF8);
         }
 
         /// <summary>
@@ -259,8 +98,7 @@ namespace Wlniao.Mvc
         [NonAction]
         public IActionResult OutDefault(bool tips)
         {
-            result.tips = tips;
-            return OutDefault();
+            return ReplySupport.ToActionResult(XApiSupport.OutDefault(tips, token, result), Encoding.UTF8);
         }
     }
 }

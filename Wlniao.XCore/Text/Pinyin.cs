@@ -582,7 +582,7 @@ namespace Wlniao.Text
             //var arr = Encoding.Default.GetBytes(ch.ToString()); 
             var chr = (short)arr[0] * 256 + (short)arr[1] - 65536;
 
-            //***// 单字符--英文或半角字符  
+            // 单字节字符（英文或半角）兼容判断
             if (chr > 0 && chr < 160) return ch.ToString();
             #region 中文字符处理
 
@@ -627,13 +627,6 @@ namespace Wlniao.Text
             }
             #endregion 中文字符处理
 
-            //if (chr < -20319 || chr > -10247) { // 不知道的字符  
-            //    return null;  
-
-            //for (var i = pyValue.Length - 1; i >= 0; i--)
-            //{                
-            //    if (pyValue[i] <= chr) return pyName[i];//这只能对应数组已经定义的           
-            //}             
 
             return string.Empty;
         }

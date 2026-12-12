@@ -2,6 +2,35 @@
 
 本文件记录 XCore / AspNetCore / XCenter / Tasker 四个包的统一版本变更，重点标注**破坏性变更**。版本号与各项目 csproj 保持一致。
 
+## 10.0.11
+
+新增 Minimal API 端点方案、四包随包分发 AI 技能，并恢复共用实现中若干 MVC 原有行为（XCore / AspNetCore / XCenter / Tasker 同步升至 10.0.11）。
+
+### 新增
+
+- **Minimal API 端点方案（`Wlniao.Endpoints`）**：与现有 MVC 控制器并行提供 `ApiReply`、`ApiEndpointBase`、`EngineEndpointBase`、`XCoreEndpointBase`、`XApiEndpointBase` 与 `ApiEndpoint.Handler<T>`。保留原 `EngineController` / `XCoreController` / `XApiController` 的全部公开 API 与行为，业务项目可继续用 MVC，也可把同类服务改为 `MapGet` / `MapPost` 映射；错误码、响应头、SM3 签名与 SM4 报文约定与 MVC 一致。
+- **共用基础实现（`Wlniao.AspNetCore.Shared`）**：`RequestSupport` / `ReplySupport` / `EngineSupport` / `XApiSupport` 统一承载请求读取、响应转换、引擎初始化/鉴权与 XApi 协议；MVC 控制器与 Minimal API 端点均为薄委托层，协议改动只需改一处。
+- **包内 AI 技能**：四包均把自包含的 `skills/<name>/SKILL.md` 打进 nupkg，高频签名、配置、反例与自检都在技能正文里，不再夹带 `reference/` 手册。仓库 `Reference/Wlniao/` 仅给老工具兜底，后续逐步退役。`restore` 后技能落到 `~/.nuget/packages/<包id>/10.0.11/skills/`，可被 `dotnet-inspect` 发现、`dotnet-package-skills install` 入仓到 `.agents/skills/`。
+- **技能入仓约定**：包内版本优先于手工 curl 下载的 `Reference/Wlniao/` 副本；发现可自动，激活与入仓保持显式，不引入 build 时自动拷贝的 MSBuild targets。
+- **迁移范式文档**：`Reference/Wlniao/Wlniao.AspNetCore.md` 新增「从 MVC 迁移到 Minimal API」，含渐进迁移步骤、类/返回值对照、三类控制器改写示例与迁移检查清单。
+
+### 修复
+
+- 恢复 `EngineController` 错误/未授权路径的 `HeaderOutput` 回写与成功路径的 `IContext.OutputSerialize<T>` 调用，业务自定义序列化不再被绕过。
+- 恢复 `XApiController.Check` 与引擎输出回调返回任意 `IActionResult` 的行为，不再静默退化为 `null` 响应体。
+- `XCoreController.OnActionExecuted` 不再覆盖派生类设置的 `RequestSecurity`，且成功/错误路径统一输出 `X-UseTime`。
+- `RequestSupport` 恢复读取并回显请求头 `X-TraceId`，`TraceId` 属性兼容 `X-TraceId` 与 `wln-trace-id`。
+- 端点 JSON 响应补 `; charset=utf-8`；引擎端点错误/未授权响应保持明文 JSON，不再被 SKey 加密成 `text/plain`。
+- Minimal API 引擎端点鉴权失败且未配置 `AuthFailedCallback` 时返回 401 `unauthorized`，不再因 `null` 转 `ApiReply` 抛异常而退化成 400 错误包络。
+- `XCoreController.GetRequest` / `GetRequestSecurity` 以 `&&` 合并请求安全标记，派生类显式设置的 `RequestSecurity=false` 不再被重置为 `true`。
+- Minimal API 引擎端点成功输出改走 `IContext.OutputSerialize<T>`，自定义 `IContext` 的序列化/加密行为与 MVC `EngineController` 一致。
+
+### 其它
+
+- 新增 `Wlniao.XCenter.md` / `Wlniao.Tasker.md`：仅作为老用户 AI 代码助手的兜底材料；包内技能已自包含，不再依赖这些文件。
+- `Wlniao.Tasker` 继续依赖 `StackExchange.Redis 3.4.35`，本次不引入主版本/预发布升级。
+- 四包版本及内部 `PackageReference` 统一升至 10.0.11；两份 `AGENTS.md`、五份手册与根 README 的版本基线同步，维护流程见 `AGENTS.md` §11。
+
 ## 10.0.10
 
 修复 Redis 连接在 .NET 8 上的 `connect failed` 误报（XCore / AspNetCore / XCenter / Tasker 同步升至 10.0.10）。

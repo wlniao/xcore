@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<Version>10.0.10</Version>
+		<Version>10.0.11</Version>
 		<Authors>XieChaoyi</Authors>
 		<Copyright>Copyright 2020 XieChaoyi</Copyright>
 		<Description>Wlniao XCore for CoreCLR Framework</Description>
@@ -33,7 +33,7 @@
 		<FrameworkReference Include="Microsoft.AspNetCore.App" />
 	</ItemGroup>
 	<ItemGroup>
-		<PackageReference Include="Wlniao.XCore" Version="10.0.10" />
+		<PackageReference Include="Wlniao.XCore" Version="10.0.11" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -52,6 +52,10 @@
 			<PackagePath>\</PackagePath>
 			<Pack>True</Pack>
 		</None>
+	</ItemGroup>
+
+	<ItemGroup>
+		<None Include="skills\**\*" Pack="true" PackagePath="skills/wlniao-aspnetcore/" />
 	</ItemGroup>
 
 </Project>

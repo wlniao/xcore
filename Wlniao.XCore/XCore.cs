@@ -392,11 +392,6 @@ namespace Wlniao
             {
                 if (string.IsNullOrEmpty(startupRoot))
                 {
-                    //startupRoot = Config.GetConfigs("WLN_STARTUP_ROOT");
-                    //if (string.IsNullOrEmpty(startupRoot))
-                    //{
-                    //    startupRoot = System.IO.Directory.GetCurrentDirectory();
-                    //}
                     startupRoot = Config.GetEnvironment("WLN_STARTUP_ROOT", System.IO.Directory.GetCurrentDirectory());
                     if (startupRoot.IndexOf('/') >= 0)
                     {

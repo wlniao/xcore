@@ -25,7 +25,7 @@
 |---|---|---|
 | **证书内置指纹放行不区分 `sslErrors` 类型** | 安全 M4 | `XCore.cs:312-344` 硬编码指纹；改策略可能影响内网自签部署，需产品决策 |
 | **证书指纹无法轮换** | 安全 M4 | 同上 |
-| **熔断期间「更严格本地兜底配额」** | 安全 M7 | 本轮只做到「熔断打开仍走正常限流」，未做「半开前更严配额」 |
+| **熔断期间「更严格本地兜底配额」** | 安全 M7 | 已由 `CircuitFallbackLimit()` 实现半开前更严配额（MaxRequests/4）；保留此项用于复核阈值策略 |
 | **`SM4DecryptECBFromBase64` 自动判型误判** | 安全 L3 | 纯 hex 字符串的 Base64 会被当 Hex 解码 |
 | **`StringUtil` 敏感词/防注入类 API 设计** | 架构 M6/L8 | 返回风格混用；黑名单式「防注入」本身不可靠 |
 
@@ -40,10 +40,11 @@
 | **`Config` 三套读 API 语义纠缠** | 架构 H4 | `GetConfigs` 返回 `""`、`GetSetting` 会回写默认值、默认参数不统一 |
 | **两个 `IsNullOrEmpty` 同名不同义** | 架构 M7 | `StringUtil`（空白算空）vs `StringExtend`（BCL） |
 | **`Runtime.Console` 自认将删** | 架构 M9 | 注释写明下个大版本重命名/移除，仍公开 |
+| **`GetCookies` 已标记 Obsolete** | 架构 M9 | MVC `XCoreController` / Minimal `XCoreEndpointBase` 两处公开入口均已标记，下个大版本移除；`EmiController` 内部调用已局部抑制 CS0618，移除前改为直接读 `Request.Cookies` |
 | **`Directory.Build.props` 6 份拷贝** | 架构 L4 | `AotCompatTest` 还缺 `BaseOutputPath` 段；**AGENTS 约定动 props 先问** |
 | **命名风格 / 拼写错误** | 架构 L1 | `ConverToNotNull`、`getPropertyTypeName`、`newWorker` 等 |
 | **`FileEx.Zip/UnZip` 必抛** | 架构 M9 | 已 `[Obsolete]`+文档反例；彻底移除需 major 版本 |
-| **TODO 1 条 + 大段注释代码** | 架构 L7 | `StringUtil.cs:1096`、`Pinyin.cs` 旧算法等 |
+| ~~TODO 1 条 + 大段注释代码~~ | 架构 L7 | 本轮已清理大段注释代码并补齐 `CloseHtml` 文档，TODO 已消除 |
 
 ---
 
@@ -79,8 +80,7 @@
 ## 六、文档 / 流程
 
 - README「全库反射兜底均有标注」——本轮补齐了 `Reflection` 主路径，**其它文件未再逐个核对**
-- 升级行为差异表（README）已补：响应 `sign`、双向时间窗、FileLoger 级别过滤、熔断仍限流、`SessionSafeKey` 改名与派生方式、10.0.8 的 `TokenApi.Request` 签名与 AOT 严格诊断
-- CHANGELOG 已补 10.0.5 安全修复与 10.0.8 AOT / API 收紧条目（根目录 `CHANGELOG.md`）
+- 待老工具彻底退役后，将 `Reference/Wlniao/` 缩成索引页或删除；当前五份手册仅作兜底，包内 `skills/SKILL.md` 为权威。
 
 ---
 
@@ -90,4 +90,3 @@
 2. **独立 PR**：超大文件拆分 + XServer 管线去重（纯重构，易 review）  
 3. **工程 PR**：开分析器 + 覆盖率门槛（先在分支上看警告量）  
 4. **并发 PR**：`.Result` 清理 + Mqtt 停机  
-5. **版本**：破坏性变更已写进 CHANGELOG / 升级表，随 10.0.8 发布

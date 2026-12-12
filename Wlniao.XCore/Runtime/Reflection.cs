@@ -223,7 +223,6 @@ namespace Wlniao.Runtime
                     }
                     else
                     {
-                        //propertyValue = System.Convert.ChangeType(propertyValue, p.PropertyType);
                         p.SetValue(currentObject, propertyValue, null);
                     }
                 }

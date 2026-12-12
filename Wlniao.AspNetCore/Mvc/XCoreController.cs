@@ -7,6 +7,8 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Wlniao.AspNetCore.Shared;
+using Wlniao.Endpoints;
 using Wlniao.Text;
 using Encoding = System.Text.Encoding;
 
@@ -17,26 +19,13 @@ namespace Wlniao.Mvc
     /// </summary>
     public partial class XCoreController : Controller
     {
+        private RequestSupport support;
+
         /// <summary>
-        /// 请求是否为Https
+        /// MVC 与 Minimal API 共用的请求/响应支持对象。
         /// </summary>
-        private bool https = false;
-        /// <summary>
-        /// 当前请求Host
-        /// </summary>
-        private string host = null;
-        /// <summary>
-        /// 当前请求域名
-        /// </summary>
-        private string domain = null;
-        /// <summary>
-        /// 链路追踪ID
-        /// </summary>
-        private string? trace = null;
-        /// <summary>
-        /// 当前请求开始时间
-        /// </summary>
-        private DateTime start = DateTime.MinValue;
+        internal RequestSupport Support => support ?? (support = new RequestSupport(HttpContext));
+
         /// <summary>
         /// 当前执行的方法，参数：do=
         /// </summary>
@@ -88,6 +77,7 @@ namespace Wlniao.Mvc
             {
                 return;
             }
+            RequestSecurity = RequestSecurity && Support.RequestSecurity;
             if (!RequestSecurity)
             {
                 errorMsg = Config.GetConfigs("NoSecurityMessage", "请求参数包含非法字符");
@@ -97,26 +87,10 @@ namespace Wlniao.Mvc
                 }
             }
 
-            if (!Response.HasStarted && start > DateTime.MinValue)
-            {
-                Response.Headers.TryAdd("X-UseTime", DateTime.UtcNow.Subtract(start).TotalMilliseconds.ToString("F2") + "ms");
-            }
-
+            Support.ApplyCommonHeaders();
             if (string.IsNullOrEmpty(errorMsg))
             {
                 base.OnActionExecuted(context);
-                if (string.IsNullOrEmpty(trace) && Request.Headers.ContainsKey("X-TraceId"))
-                {
-                    trace = Request.Headers["X-TraceId"].ToString();
-                }
-                if (!string.IsNullOrEmpty(trace) && !Response.HasStarted)
-                {
-                    Response.Headers.TryAdd("X-TraceId", trace);
-                }
-                if (!string.IsNullOrEmpty(XCore.XServerId) && !Response.HasStarted)
-                {
-                    Response.Headers.TryAdd("X-Service", XCore.XServerId);
-                }
             }
             else if (string.IsNullOrEmpty(method))
             {
@@ -147,7 +121,7 @@ namespace Wlniao.Mvc
         [NonAction]
         public void OpenUseTime()
         {
-            start = DateTime.UtcNow;
+            Support.OpenUseTime();
         }
         /// <summary>
         /// 输出调试消息
@@ -156,10 +130,7 @@ namespace Wlniao.Mvc
         [NonAction]
         public void DebugMessage(string message)
         {
-            if (!string.IsNullOrEmpty(message) && !Response.Headers.ContainsKey("X-Debug"))
-            {
-                Response.Headers.TryAdd("X-Debug", message);
-            }
+            Support.DebugMessage(message);
         }
         /// <summary>
         ///
@@ -170,7 +141,7 @@ namespace Wlniao.Mvc
         [NonAction]
         public IActionResult RedirectWait(string url, int seconds)
         {
-            return Content($"<html><head><link rel=\"icon\" href=\"data:image/ico;base64,aWNv\"><meta http-equiv=\"refresh\" content=\"{seconds};url={url}\"></head></html>", "text/html");
+            return ReplySupport.ToActionResult(Support.RedirectWait(url, seconds));
         }
         /// <summary>
         /// Object输出
@@ -180,20 +151,7 @@ namespace Wlniao.Mvc
         [NonAction]
         public new ActionResult Json(object data)
         {
-            var jsonStr = "";
-            switch (data)
-            {
-                case null:
-                    return Content(jsonStr ?? "", "application/json", Encoding.UTF8);
-                case string:
-                    jsonStr = data.ToString();
-                    break;
-                default:
-                    jsonStr = ResponseJson.Serialize(data);
-                    break;
-            }
-
-            return Content(jsonStr ?? "", "application/json", Encoding.UTF8);
+            return Json(data, Encoding.UTF8);
         }
         /// <summary>
         /// Object输出
@@ -204,20 +162,7 @@ namespace Wlniao.Mvc
         [NonAction]
         public ActionResult Json(object? data, Encoding encoding)
         {
-            var jsonStr = "";
-            switch (data)
-            {
-                case null:
-                    return Content(jsonStr ?? "", "application/json", encoding ?? Encoding.UTF8);
-                case string:
-                    jsonStr = data.ToString();
-                    break;
-                default:
-                    jsonStr = ResponseJson.Serialize(data);
-                    break;
-            }
-
-            return Content(jsonStr ?? "", "application/json", encoding ?? Encoding.UTF8);
+            return ReplySupport.ToActionResult(Support.Json(data == null ? string.Empty : data), encoding ?? Encoding.UTF8);
         }
         /// <summary>
         /// Json字符串输出
@@ -227,7 +172,7 @@ namespace Wlniao.Mvc
         [NonAction]
         public ActionResult JsonStr(string jsonStr)
         {
-            return Content(jsonStr, "application/json", Encoding.UTF8);
+            return JsonStr(jsonStr, Encoding.UTF8);
         }
         /// <summary>
         /// Json字符串输出
@@ -238,7 +183,7 @@ namespace Wlniao.Mvc
         [NonAction]
         public ActionResult JsonStr(string jsonStr, Encoding encoding)
         {
-            return Content(jsonStr, "application/json", encoding ?? Encoding.UTF8);
+            return ReplySupport.ToActionResult(Support.JsonStr(jsonStr), encoding ?? Encoding.UTF8);
         }
         /// <summary>
         /// 输出错误消息
@@ -252,34 +197,21 @@ namespace Wlniao.Mvc
             {
                 message = errorMsg;
             }
-            if (string.IsNullOrEmpty(method))
-            {
-                return new ContentResult
-                {
-                    ContentType = "text/html",
-                    Content = errorHtml.Replace("{{errorTitle}}", errorTitle).Replace("{{errorIcon}}", errorIcon).Replace("{{errorMsg}}", message)
-                };
-            }
-            else
-            {
-                return Content(Wlniao.Json.Serialize(new Dictionary<string, object>
-                {
-                    { "success", false },
-                    { "message", message }
-                }, Wlniao.JsonContext.Instance.DictionaryStringObject), "application/json", Encoding.UTF8);
-            }
+            var reply = Support.ErrorMsg(message, !string.IsNullOrEmpty(method), errorHtml, errorTitle, errorIcon);
+            return string.IsNullOrEmpty(method)
+                ? ReplySupport.ToActionResult(reply)
+                : ReplySupport.ToActionResult(reply, Encoding.UTF8);
         }
         /// <summary>
-        /// 获取Cookie指
+        /// 获取 Cookie 值。
         /// </summary>
-        /// <param name="key"></param>
-        /// <returns></returns>
+        /// <param name="key">Cookie 名</param>
+        /// <returns>Cookie 值</returns>
+        [Obsolete("GetCookies 将在下一个大版本中移除，请改用 Request.Cookies 读取。")]
         [NonAction]
         public string GetCookies(string key)
         {
-            key = key.ToLower();
-            var item = Request.Cookies.FirstOrDefault(o => o.Key.ToLower() == key);
-            return item.Value ?? "";
+            return Support.GetCookies(key);
         }
 
         /// <summary>
@@ -291,24 +223,7 @@ namespace Wlniao.Mvc
         [NonAction]
         protected string GetRequestNoSecurity(string key, string defaultValue = "")
         {
-            key = key.ToLower();
-            foreach (var item in Request.Query.Keys)
-            {
-                if (item.ToLower() != key || string.IsNullOrEmpty(Request.Query[key]))
-                {
-                    continue;
-                }
-
-                defaultValue = Request.Query[item].ToString().Trim();
-                if (!string.IsNullOrEmpty(defaultValue) && defaultValue.IndexOf('%') >= 0)
-                {
-                    defaultValue = StringUtil.UrlDecode(defaultValue);
-                }
-
-                return defaultValue.Trim();
-            }
-
-            return defaultValue.Trim();
+            return Support.GetRequestNoSecurity(key, defaultValue);
         }
 
 
@@ -321,13 +236,9 @@ namespace Wlniao.Mvc
         [NonAction]
         protected string GetRequestSecurity(string key, string defaultValue = "")
         {
-            defaultValue = GetRequestNoSecurity(key, defaultValue);
-            var str = MyRegex().Replace(defaultValue, "").Replace("\"", "");
-            if (str != defaultValue)
-            {
-                RequestSecurity = false;
-            }
-            return str;
+            var value = Support.GetRequestSecurity(key, defaultValue);
+            RequestSecurity = RequestSecurity && Support.RequestSecurity;
+            return value;
         }
         /// <summary>
         /// 获取请求参数（仅标记但不过滤非安全字符）
@@ -338,13 +249,9 @@ namespace Wlniao.Mvc
         [NonAction]
         protected string GetRequest(string key, string defaultValue = "")
         {
-            defaultValue = GetRequestNoSecurity(key, defaultValue);
-            var str = MyRegex().Replace(defaultValue, "").Replace("\"", "");
-            if (str != defaultValue)
-            {
-                RequestSecurity = false;
-            }
-            return defaultValue;
+            var value = Support.GetRequest(key, defaultValue);
+            RequestSecurity = RequestSecurity && Support.RequestSecurity;
+            return value;
         }
         /// <summary>
         /// 获取请求参数
@@ -365,7 +272,7 @@ namespace Wlniao.Mvc
         [NonAction]
         protected int GetRequestInt(string key)
         {
-            return Convert.ToInt(GetRequest(key, "0"));
+            return Support.GetRequestInt(key);
         }
         /// <summary>
         /// 获取Post的文本内容
@@ -374,7 +281,7 @@ namespace Wlniao.Mvc
         [NonAction]
         protected string GetPostString()
         {
-            return ReadBodyAsync().GetAwaiter().GetResult();
+            return Support.GetPostString();
         }
 
         /// <summary>
@@ -384,63 +291,9 @@ namespace Wlniao.Mvc
         [NonAction]
         protected async Task<string> GetPostStringAsync()
         {
-            return await ReadBodyAsync();
+            return await Support.GetPostStringAsync().ConfigureAwait(false);
         }
 
-        /// <summary>
-        /// 读取请求体文本内容（带缓冲，可重复读取）
-        /// Kestrel 默认禁止同步 IO，因此内部统一使用异步读取，读取完成后回退流位置
-        /// </summary>
-        /// <returns></returns>
-        private async Task<string> ReadBodyAsync()
-        {
-            if (strPost != null)
-            {
-                return strPost;
-            }
-            if (Request.Method != "POST")
-            {
-                strPost = string.Empty;
-                return strPost;
-            }
-
-            try
-            {
-                Request.EnableBuffering();
-                if (Request.ContentType?.StartsWith("application/x-www-form-urlencoded") ?? false)
-                {
-                    strPost = string.Join("&", Request.Form.Select(kv => kv.Key + "=" + kv.Value));
-                }
-                else
-                {
-                    if (Request.Body.CanSeek)
-                    {
-                        Request.Body.Position = 0;
-                    }
-                    using var reader = new StreamReader(Request.Body, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true);
-                    strPost = await reader.ReadToEndAsync();
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Loger.Debug($"Read body: {ex.Message}");
-                strPost = string.Empty;
-            }
-            finally
-            {
-                if (Request.Body.CanSeek)
-                {
-                    Request.Body.Position = 0;
-                }
-            }
-
-            return strPost;
-        }
-        /// <summary>
-        ///
-        /// </summary>
-        private string? strPost = null;
-        private Dictionary<string, object>? ctxPost = null;
         /// <summary>
         /// 获取请求参数（仅标记但不过滤非安全字符）
         /// </summary>
@@ -449,8 +302,7 @@ namespace Wlniao.Mvc
         /// <returns></returns>
         protected string PostRequest(string key, string defaultValue = "")
         {
-            // 同步版本仅用于兼容旧调用，异常经 GetAwaiter().GetResult() 原样抛出（避免 AggregateException 包装）
-            return PostRequestAsync(key, defaultValue).GetAwaiter().GetResult();
+            return Support.PostRequest(key, defaultValue);
         }
         /// <summary>
         /// 获取请求参数（仅标记但不过滤非安全字符）
@@ -461,87 +313,7 @@ namespace Wlniao.Mvc
         [NonAction]
         protected async Task<string> PostRequestAsync(string key, string defaultValue = "")
         {
-            if (ctxPost == null)
-            {
-                try
-                {
-                    ctxPost = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
-                    if (Request.Method == "POST")
-                    {
-                        try
-                        {
-                            if (Request.ContentType != null && Request.ContentType.Contains("application/x-www-form-urlencoded"))
-                            {
-                                #region 请求为表单
-                                foreach (var item in Request.Form.Keys)
-                                {
-                                    ctxPost.Add(item.ToLower(), Request.Form[item].ToString().Trim());
-                                }
-                                strPost = "";
-                                #endregion 请求为表单
-                            }
-                            else if (Request.ContentType != null && Request.ContentType.Contains("multipart/form-data"))
-                            {
-                                #region 请求为文件上传
-                                if (Request.Form is { Keys: not null })
-                                {
-                                    foreach (var item in Request.Form.Keys)
-                                    {
-                                        ctxPost.Add(item.ToLower(), Request.Form[item].ToString().Trim());
-                                    }
-                                }
-                                strPost = "";
-                                #endregion 请求为文件上传
-                            }
-                            else if (Request.ContentLength > 0)
-                            {
-                                #region 请求为其它类型
-                                if (strPost == null)
-                                {
-                                    strPost = await ReadBodyAsync();
-                                }
-                                if (!string.IsNullOrEmpty(strPost))
-                                {
-                                    var tmpPost = Wlniao.Json.DeserializeToDic(strPost);
-                                    if (tmpPost != null)
-                                    {
-                                        foreach (var kv in tmpPost)
-                                        {
-                                            ctxPost.TryAdd(kv.Key, kv.Value);
-                                        }
-                                    }
-                                }
-                                #endregion 请求为其它类型
-                            }
-                        }
-                        catch (Exception pex)
-                        {
-                            Log.Loger.Debug("XCoreController parse body: " + pex.Message);
-                        }
-                    }
-
-                    foreach (var item in Request.Query.Keys)
-                    {
-                        ctxPost.TryAdd(item, StringUtil.UrlDecode(Request.Query[item].ToString().Trim()));
-                    }
-                }
-                catch (Exception pex)
-                {
-                    Log.Loger.Debug("XCoreController load input: " + pex.Message);
-                }
-            }
-            if (ctxPost != null)
-            {
-                return ctxPost.GetString(key, defaultValue);
-            }
-            else if (string.IsNullOrEmpty(defaultValue))
-            {
-                return "";
-            }
-            else
-            {
-                return defaultValue.Trim();
-            }
+            return await Support.PostRequestAsync(key, defaultValue).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -552,7 +324,7 @@ namespace Wlniao.Mvc
         [NonAction]
         protected int PostRequestInt(string key)
         {
-            return Convert.ToInt(PostRequest(key, "0"));
+            return Support.PostRequestInt(key);
         }
 
         /// <summary>
@@ -564,201 +336,48 @@ namespace Wlniao.Mvc
         [NonAction]
         protected string HeaderRequest(string key, string defaultValue = "")
         {
-            key = key.ToLower();
-            if (Request.Headers.TryGetValue(key, out var value))
-            {
-                defaultValue = value.ToString();
-            }
-            return defaultValue.Trim();
+            return Support.HeaderRequest(key, defaultValue);
         }
         /// <summary>
         /// 客户端请求是否为HTTPS协议(兼容X-Forwarded-Proto属性)
         /// </summary>
-        public bool IsHttps
-        {
-            get
-            {
-                if (https || Request.IsHttps)
-                {
-                    return true;
-                }
-                if (Request.Headers.TryGetValue("x-forwarded-proto", out var proto) && proto.ToString().ToLower() == "https")
-                {
-                    https = true;
-                }
-                if (!https && Request.Headers.TryGetValue("x-client-scheme", out var scheme) && scheme.ToString().ToLower() == "https")
-                {
-                    https = true;
-                }
-                if (!https && Request.Headers.TryGetValue("referer", out var referer) && referer.ToString().Contains("https"))
-                {
-                    https = true;
-                }
-                return https;
-            }
-        }
+        public bool IsHttps => Support.IsHttps;
+
         /// <summary>
         /// 当前浏览器UserAgent
         /// </summary>
         /// <returns></returns>
-        public string UserAgent
-        {
-            get
-            {
-                if (Request.Headers.TryGetValue("user-agent", out var ua) && ua.Count > 0)
-                {
-                    return ua.ToString();
-                }
-                return "";
-            }
-        }
+        public string UserAgent => Support.UserAgent;
+
         /// <summary>
         /// 获取当前访问使用的平台
         /// </summary>
         /// <returns></returns>
-        public string GetPlatform
-        {
-            get
-            {
-                var ua = UserAgent.ToLower();
-                if (ua.Contains("wxwork"))
-                {
-                    return "wxwork";
-                }
-                else if (ua.Contains("micromessenger"))
-                {
-                    return "weixin";
-                }
-                else if (ua.Contains("alipay"))
-                {
-                    return "alipay";
-                }
-                else if (ua.Contains("dingtalk"))
-                {
-                    return "dingtalk";
-                }
-                else if (ua.Contains("wlniao"))
-                {
-                    return "wlniao";
-                }
-                else if (ua.Contains("wlnapp"))
-                {
-                    return "wlnapp";
-                }
-                else
-                {
-                    return "other";
-                }
-            }
-        }
+        public string GetPlatform => Support.GetPlatform;
+
         /// <summary>
         /// 客户端IP地址
         /// </summary>
-        public string ClientIP
-        {
-            get
-            {
-                // 与限流共用 ClientIpResolver：未配置 TrustedProxies 时采信 XFF 第一个有效 IP（历史兼容），配置后才收紧
-                var remote = Request.HttpContext.Connection.RemoteIpAddress;
-                Request.Headers.TryGetValue("x-forwarded-for", out var forwardedIp);
-                return Wlniao.Middleware.ClientIpResolver.Resolve(remote, forwardedIp.ToString());
-            }
-        }
+        public string ClientIP => Support.ClientIP;
+
         /// <summary>
         /// 当前请求Host（带协议头）
         /// </summary>
-        public string UrlHost
-        {
-            get
-            {
-                if (!string.IsNullOrEmpty(host))
-                {
-                    return host;
-                }
-                host = Config.GetConfigs("WLN_HOST");
-                if (string.IsNullOrEmpty(host))
-                {
-                    if (base.Request.Headers.TryGetValue("X-Webroxy", out var webroxyValue))
-                    {
-                        host = webroxyValue.ToString();
-                    }
-                    if (string.IsNullOrEmpty(host) && base.Request.Headers.TryGetValue("Host", out var hostValue))
-                    {
-                        host = hostValue.ToString();
-                    }
-                    if (string.IsNullOrEmpty(host))
-                    {
-                        host = Request.Host.Value ?? "";
-                    }
-                }
-                if (host.IndexOf("://", StringComparison.Ordinal) < 0)
-                {
-                    host = (XCore.IsUseHttps || IsHttps ? "https://" : "http://") + host;
-                }
-                return host;
-            }
-        }
+        public string UrlHost => Support.UrlHost;
+
         /// <summary>
         /// 当前请求域名
         /// </summary>
-        public string UrlDomain
-        {
-            get
-            {
-                if (!string.IsNullOrEmpty(domain))
-                {
-                    return domain;
-                }
-                if (Request.Headers.TryGetValue("X-Webroxy", out var webroxy))
-                {
-                    domain = webroxy.ToString();
-                }
-                if (string.IsNullOrEmpty(domain))
-                {
-                    domain = Request.Host.Host;
-                }
-                return domain;
-            }
-        }
+        public string UrlDomain => Support.UrlDomain;
+
         /// <summary>
         /// 页面引用地址
         /// </summary>
-        public string UrlReferer
-        {
-            get
-            {
-                if (Request.Headers.TryGetValue("referer", out var referer) && referer.Count > 0)
-                {
-                    return referer.ToString();
-                }
-                return "";
-            }
-        }
+        public string UrlReferer => Support.UrlReferer;
+
         /// <summary>
         /// 链路追踪ID
         /// </summary>
-        public string TraceId
-        {
-            get
-            {
-                if (trace != null)
-                {
-                    return trace;
-                }
-                if (Request.Headers.TryGetValue("wln-trace-id", out var traceId) && traceId.Any())
-                {
-                    trace = traceId.ToString();
-                }
-                else
-                {
-                    // 必须使用可打印字符，NUL 等控制字符会导致响应头非法甚至被中途截断
-                    trace = Guid.NewGuid().ToString("N");
-                }
-                return trace;
-            }
-        }
-
-        [System.Text.RegularExpressions.GeneratedRegex(@"[;|\/|\(|\)|\[|\]|\}|\{|%|\*|!|\'|\.|<|>]")]
-        private static partial System.Text.RegularExpressions.Regex MyRegex();
+        public string TraceId => Support.TraceId;
     }
 }

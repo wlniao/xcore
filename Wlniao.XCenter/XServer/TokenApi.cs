@@ -143,7 +143,6 @@ namespace Wlniao.XServer
                         rlt.code = "104";
                         rlt.message = "远端输出格式不满足本地要求";
                         logs += "\n <<< " + rlt.message;
-                        //log.Origin(apinode, "msgid:" + traceid + "," + uri.AbsolutePath + "[" + DateTime.UtcNow.Subtract(start).TotalMilliseconds.ToString("F2") + "ms]\n <<< " + rlt.message);
                     }
                     else
                     {

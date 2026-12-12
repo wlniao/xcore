@@ -126,7 +126,9 @@ namespace Wlniao.XCenter
         [NonAction]
         public IActionResult CheckAuth(Func<EmiContext, IActionResult> func, Func<IActionResult> fail = null)
         {
+#pragma warning disable CS0618 // GetCookies 已标记 Obsolete，下个大版本移除前保留内部调用
             emihost = GetCookies("ehost");
+#pragma warning restore CS0618
             if (Request.Query.Keys.Contains("ehost"))
             {
                 emihost = GetRequestNoSecurity("ehost");
@@ -239,7 +241,9 @@ namespace Wlniao.XCenter
                 }
                 else if (string.IsNullOrEmpty(authorization))
                 {
+#pragma warning disable CS0618 // GetCookies 已标记 Obsolete，下个大版本移除前保留内部调用
                     authorization = GetCookies("xs_" + ctx.app);
+#pragma warning restore CS0618
                 }
                 xsession = new XSession(ctx, authorization);
                 if (xsession.IsValid && xsession.OwnerId == ctx.owner)

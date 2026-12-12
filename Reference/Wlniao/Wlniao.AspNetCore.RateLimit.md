@@ -1,6 +1,7 @@
 # Wlniao.AspNetCore · 限流与动态封禁
 
-> 由 `Wlniao.AspNetCore.md` §4「UseRateLimit 限流」拆出，避免主手册过长。依据源码版本 **10.0.10**。
+> 由 `Wlniao.AspNetCore.md` §4「UseRateLimit 限流」拆出，避免主手册过长。依据源码版本 **10.0.11**。
+> 新项目优先用 `dotnet-inspect` 发现包内 `wlniao-aspnetcore` 技能中的限流红线，再用 `dotnet-package-skills install` 入仓；本文给出完整 Options 与封禁 API，仅给老工具兜底。
 > 通用配置键见 `Wlniao.XCore.md` §7；宿主/控制器等见 `Wlniao.AspNetCore.md`。
 
 ## 1. 快速启用

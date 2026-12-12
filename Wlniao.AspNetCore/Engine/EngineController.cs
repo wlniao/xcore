@@ -1,11 +1,7 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Text;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Filters;
-using Wlniao;
-using Wlniao.Crypto;
+using Wlniao.AspNetCore.Shared;
 using Wlniao.Log;
 
 namespace Wlniao.Engine
@@ -31,36 +27,12 @@ namespace Wlniao.Engine
         }
 
         /// <summary>
-        /// 通用请求执行内容
+        /// 通用请求执行内容：复用 Minimal API 端点同一套初始化逻辑
         /// </summary>
         /// <returns></returns>
-        private async Task<IContext> Invoke()
+        private Task<IContext> Invoke()
         {
-            try
-            {
-                await _ctx.InitAsync(Request);
-            }
-            catch (AggregateException e)
-            {
-                Loger.Error($"Init Context: {e.InnerException.Message}{Environment.NewLine}{e.InnerException.StackTrace}");
-                throw e.InnerException!;
-            }
-            catch (EngineException)
-            {
-                throw;
-            }
-            catch (Exception e)
-            {
-                Loger.Error($"Init Context: {e.Message}{Environment.NewLine}{e.StackTrace}");
-                throw;
-            }
-
-            if (_ctx.Continue)
-            {
-                //执行身份验证
-                await _ctx.AuthAsync();
-            }
-            return _ctx;
+            return EngineSupport.InitAsync(_ctx, Request);
         }
 
 
@@ -75,18 +47,13 @@ namespace Wlniao.Engine
         {
             try
             {
-                await Invoke();
+                await Invoke().ConfigureAwait(false);
                 if (!mustAuthentication || !_ctx.Session.NotValid)
                 {
-                    return await func(_ctx);
+                    return await func(_ctx).ConfigureAwait(false);
                 }
 
-                if (_ctx.AuthFailedCallback != null)
-                {
-                    return _ctx.AuthFailedCallback();
-                }
-
-                return NotAuthorized();
+                return _ctx.AuthFailedCallback?.Invoke() ?? NotAuthorized();
             }
             catch (Exception e)
             {
@@ -105,19 +72,13 @@ namespace Wlniao.Engine
         {
             try
             {
-                await Invoke();
+                await Invoke().ConfigureAwait(false);
                 if (mustAuthentication && _ctx.Session.NotValid)
                 {
-                    if (_ctx.AuthFailedCallback != null)
-                    {
-                        return _ctx.AuthFailedCallback();
-                    }
-
-                    return NotAuthorized();
+                    return _ctx.AuthFailedCallback?.Invoke() ?? NotAuthorized();
                 }
 
-                //调用业务处理函数
-                var obj = await func(_ctx);
+                var obj = await func(_ctx).ConfigureAwait(false);
                 _ctx.Output = obj!;
                 ApplyHeaderOutput();
                 return _ctx.OutputSerialize(obj);
@@ -135,7 +96,6 @@ namespace Wlniao.Engine
 
         /// <summary>
         /// 输出统一格式的错误内容（HTTP 200 + 业务错误码，沿用既有约定）
-        /// 必须经过序列化器转义，直接拼接异常内容会破坏 JSON（异常消息含引号、换行、反斜杠时）
         /// </summary>
         /// <param name="code">业务错误码</param>
         /// <param name="e">异常对象</param>
@@ -143,11 +103,9 @@ namespace Wlniao.Engine
         [NonAction]
         protected IActionResult ErrorResult(int code, Exception e)
         {
-            Loger.Error($"Engine.Invoke: {e.Message}{Environment.NewLine}{e.StackTrace}");
-            // 开发环境回传原始异常消息便于排查，生产环境统一泛化，与 ErrorHandling 中间件保持一致；
-            // 需要向客户端传达具体文案时，请使用 ErrorResult(code, message) 或返回业务对象
-            var message = XCore.IsDevTest ? e.Message : DefaultErrorMessage;
-            return ErrorResult(code, message, Microsoft.AspNetCore.Http.StatusCodes.Status200OK);
+            var reply = EngineSupport.Error(code, e);
+            ApplyHeaderOutput();
+            return ReplySupport.ToActionResult(reply);
         }
 
         /// <summary>
@@ -183,19 +141,7 @@ namespace Wlniao.Engine
         private IActionResult ErrorResult(int code, string message, int statusCode)
         {
             ApplyHeaderOutput();
-            // code 必须保持 JSON 数字类型（与既有响应体 {"code":401,...} 一致），不能退化为字符串，
-            // 否则按数字解析 code 的客户端会直接失败；JsonObject 不依赖反射，AOT / 裁剪安全
-            var payload = new System.Text.Json.Nodes.JsonObject
-            {
-                ["code"] = code,
-                ["message"] = message ?? string.Empty
-            };
-            return new ContentResult
-            {
-                Content = payload.ToJsonString(),
-                ContentType = "application/json",
-                StatusCode = statusCode
-            };
+            return ReplySupport.ToActionResult(EngineSupport.Error(code, message, statusCode));
         }
 
         /// <summary>
@@ -204,11 +150,7 @@ namespace Wlniao.Engine
         [NonAction]
         private void ApplyHeaderOutput()
         {
-            foreach (var kv in _ctx.HeaderOutput)
-            {
-                Response.Headers.TryAdd(kv.Key, kv.Value);
-            }
+            EngineSupport.ApplyHeaderOutput(_ctx, Response);
         }
-
     }
 }

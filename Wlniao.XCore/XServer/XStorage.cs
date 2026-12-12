@@ -1079,7 +1079,6 @@ namespace Wlniao.XServer
                         request.Content = new StreamContent(new MemoryStream(postData));
                     }
                     var time = DateTime.UtcNow;
-                    //var time = DateTools.ConvertToUtc(1720574407);
                     var days = time.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
                     var date = time.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
                     var scope = $"{days}/{ossregion}/{"oss"}/aliyun_v4_request";

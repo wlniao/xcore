@@ -18,10 +18,6 @@ namespace Wlniao.XCenter
         /// 通用静态页发布
         /// </summary>
         /// <returns></returns>
-        //[Route("{p1?}/{p2?}/{p3?}/{p4?}")]
-        //[Route("website/{p1?}/{p2?}/{p3?}/{p4?}")]
-        //[Route("console/{p1?}/{p2?}/{p3?}/{p4?}")]
-        //[Route("{p1:NoSwagger}/{p2?}/{p3?}/{p4?}")]
         public IActionResult appx(string? p1, string? p2, string? p3, string? p4)
         {
             return CheckSession((xsession, ctx) =>
@@ -34,7 +30,6 @@ namespace Wlniao.XCenter
         /// 授权命令
         /// </summary>
         /// <returns></returns>
-        //[Route("{controller}/{action}")]
         public IActionResult token()
         {
             return BuildTicket();
@@ -44,7 +39,6 @@ namespace Wlniao.XCenter
         /// 授权页面
         /// </summary>
         /// <returns></returns>
-        //[Route("{controller}/{p1?}/{p2?}/{p3?}/{p4?}")]
         public IActionResult authx(string? p1, string? p2, string? p3, string? p4)
         {
             return AuthX();

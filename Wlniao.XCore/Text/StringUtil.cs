@@ -1109,11 +1109,10 @@ namespace Wlniao.Text
         }
 
         /// <summary>
-        /// 关闭未结束的 html 标签
-        /// (TODO 本方法临时使用，待重写)
+        /// 关闭未结束的 HTML 标签，按预定义标签顺序补全缺失的闭合标签。
         /// </summary>
-        /// <param name="unClosedHtml"></param>
-        /// <returns></returns>
+        /// <param name="unClosedHtml">待处理的 HTML 片段，为 null 时返回空字符串。</param>
+        /// <returns>补全闭合标签后的 HTML 字符串。</returns>
         public static string CloseHtml(string unClosedHtml)
         {
             if (unClosedHtml == null) return "";

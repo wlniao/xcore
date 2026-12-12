@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<Version>10.0.10</Version>
+		<Version>10.0.11</Version>
 		<Authors>XieChaoyi</Authors>
 		<Copyright>Copyright 2020 XieChaoyi</Copyright>
 		<Description>Wlniao XCore for CoreCLR Framework</Description>
@@ -34,7 +34,7 @@
 	<ItemGroup>
 		<PackageReference Include="MQTTnet" Version="5.2.0.1603" />
 		<PackageReference Include="StackExchange.Redis" Version="3.4.35" />
-	<PackageReference Include="Wlniao.XCore" Version="10.0.10" />
+		<PackageReference Include="Wlniao.XCore" Version="10.0.11" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -53,6 +53,10 @@
 	    <PackagePath>\</PackagePath>
 	    <Pack>True</Pack>
 	  </None>
+	</ItemGroup>
+
+	<ItemGroup>
+		<None Include="skills\**\*" Pack="true" PackagePath="skills/wlniao-tasker/" />
 	</ItemGroup>
 
 </Project>

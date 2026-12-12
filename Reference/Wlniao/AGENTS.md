@@ -1,17 +1,20 @@
 # AGENTS.md
 
 本项目引用 Wlniao 框架：`Wlniao.XCore`，Web 项目再加 `Wlniao.AspNetCore`。本文只写「必须遵守什么」，不写 API 清单。
-- 完整签名查 `Reference/Wlniao/Wlniao.XCore.md`、`Reference/Wlniao/Wlniao.AspNetCore.md`；限流/封禁查 `Reference/Wlniao/Wlniao.AspNetCore.RateLimit.md`。**按需检索，不要整篇预读**。
+- 完整签名查 `Reference/Wlniao/Wlniao.XCore.md`、`Wlniao.AspNetCore.md`、`Wlniao.XCenter.md`、`Wlniao.Tasker.md`；限流/封禁查 `Wlniao.AspNetCore.RateLimit.md`。**按需检索，不要整篇预读**。
 - 本文与源码冲突时，以源码 / 包内 XML 注释为准，并顺手修正对应文档。
 - 本文没覆盖的 API，读源码后再说，**不要按 .NET 习惯推测参数顺序**。
+- 依赖包自 10.0.11 起附带 AI 技能（`~/.nuget/packages/<包id>/<版本>/skills/`）：**包内技能是各包 MUST 规则的权威来源**，先用 `dotnet-inspect` 发现依赖里的技能，再用 `dotnet-package-skills install` 入仓到 `.agents/skills/` 后提交 git；本文 §4/§5/§6/§7 仅作为无技能环境的兜底，不再新增细则。新规则先写对应 `skills/*/SKILL.md`，跨包通用再回写本文。
+- `Reference/Wlniao/` 下的手册仅给无法使用包内技能的老工具兜底；包内技能已自包含，不再随包分发这些手册，新项目优先走 `dotnet-inspect` 发现路径。
 
 ## 1. 每个任务的固定动作
 
-1. 动手前读 `*.csproj`：确认 `TargetFramework`（`net8.0` / `net10.0`）以及是否开启 `PublishAot` / `IsAotCompatible`。AOT 会直接改变下面一半的写法。
-2. 改完跑 `dotnet build`。涉及加密、时间、证书、缓存、JSON 的改动，再跑 `dotnet test`。
-3. 新增或修改公共 API、改配置键名 → 同步更新 `Reference/Wlniao/*.md`（`dotnet build` 发现不了文档不同步）。
-4. 升级 `Wlniao.XCore` / `Wlniao.AspNetCore` 依赖包版本时，从 gitee.com / github.com 的 `wlniao/xcore` 仓库（`https://gitee.com/wlniao/xcore`、`https://github.com/wlniao/xcore`）`Reference/Wlniao/` 同步 `Wlniao.XCore.md` 与 `Wlniao.AspNetCore.md` 覆盖本地副本，不要沿用旧版手册。
-5. 只改被要求的范围。跨模块重构、升级包版本、改 `Directory.Build.props` 先问。
+1. 先用 `dotnet-inspect <包名或项目文件>` 发现依赖里的 AI 技能（名称/版本/简介/路径），确认包内是否有对应技能；有则用 `dotnet-package-skills install` 入仓 `.agents/skills/` 并提交 git，后续以包内技能为准。
+2. 动手前读 `*.csproj`：确认 `TargetFramework`（`net8.0` / `net10.0`）以及是否开启 `PublishAot` / `IsAotCompatible`。AOT 会直接改变下面一半的写法。
+3. 改完跑 `dotnet build`。涉及加密、时间、证书、缓存、JSON 的改动，再跑 `dotnet test`。
+4. 新增或修改公共 API、改配置键名 → 优先同步各项目的 `Wlniao.<包>/skills/SKILL.md`；仅老工具需要的完整签名再更新 `Reference/Wlniao/*.md`（`dotnet build` 发现不了文档不同步）。
+5. 升级 `Wlniao.XCore` / `Wlniao.AspNetCore` 依赖包版本时，从 gitee.com / github.com 的 `wlniao/xcore` 仓库（`https://gitee.com/wlniao/xcore`、`https://github.com/wlniao/xcore`）`Reference/Wlniao/` 同步手册覆盖本地副本；这是老工具兜底，不要沿用旧版，也不要用它替代包内技能。
+6. 只改被要求的范围。跨模块重构、升级包版本、改 `Directory.Build.props` 先问。
 
 ## 2. 命令
 
@@ -23,7 +26,7 @@ dotnet publish -c Release -r linux-x64 -p:PublishAot=true     # AOT 发布
 dotnet list package --include-transitive                       # 核对实际引用的 Wlniao 版本
 ```
 
-> 最后一条显示的 Wlniao 版本若不是 10.0.10，先停下确认差异（重点看 `ApiResult`、
+> 最后一条显示的 Wlniao 版本若不是 10.0.11，先停下确认差异（重点看 `ApiResult`、
 > `XApiController` 报文形状、`AddBusiness` 的 AOT 标注、`TokenApi.Request` 的 AOT 签名），不要照本文硬套。
 
 ## 3. 边界
@@ -113,7 +116,7 @@ memory / file / redis 三后端语义已对齐：redis 对 `expire<=0` 写入后
 - 校验式 `sign == SM3(timestamp + data + token)`（常量时间比较），`timestamp` 双向窗口 `|now-ts|<=3600`（拦过期也拦超前，超窗返回 `code="203"`），同 sign 窗口内拒绝重放（`208`）；
 - 响应带 `sign = SM3(data+token)`，`XApi`/`TokenApi` 客户端强制校验（`108`）；请求日志不落盘 sign；
 - `TokenApi.Request<T>` 自 10.0.8 起与 `XApi.Request<T>` 同签名，需传预序列化请求体与 `JsonTypeInfo<T>`，不要用匿名类型；
-- **成功与失败报文形状不同**：成功走手拼字典且 `data` 为 SM4 密文、`code="0"`；失败走 `ApiResult<object>` 且 `data` 为明文状态码。客户端必须分开解析。
+- **成功与失败报文形状不同**：成功走手拼字典且 `data` 为 SM4 密文、`code="0"`；失败走 `XApiSupport.Check` 手拼字典，`code`/`data` 为明文状态码、null 字段输出 `""`。客户端必须分开解析。
 
 **AOT 注意**：`AddBusiness` 标了 `[RequiresUnreferencedCode]` / `[RequiresDynamicCode]`；
 `Json(object)`/`OutSuccess(object)` 反射可用时已登记类型优先走源生成，反射禁用的 AOT 下未登记类型抛 `NotSupportedException`。
@@ -163,6 +166,9 @@ memory / file / redis 三后端语义已对齐：redis 对 `expire<=0` 写入后
 | 配置项 | `Reference/Wlniao/Wlniao.XCore.md` §7、`Reference/Wlniao/Wlniao.AspNetCore.RateLimit.md` §6 |
 | 报文/错误码细节 | `Reference/Wlniao/Wlniao.AspNetCore.md` §3「`XApiController` 报文形状」 |
 | 限流/封禁/动态解封 | `Reference/Wlniao/Wlniao.AspNetCore.RateLimit.md` |
+| XCenter 出站/上下文 | `Reference/Wlniao/Wlniao.XCenter.md` |
+| Tasker 常驻任务/MQTT | `Reference/Wlniao/Wlniao.Tasker.md` |
+| 包内 AI 技能发现 | `dotnet-inspect <包名或项目文件>` → `dotnet-package-skills install`；包内技能为权威 |
 | 本文没写的 API | 源码或包内 XML 注释：<https://github.com/wlniao/xcore> |
 
 文档不是源码的镜像：手册里省略了重载、扩展方法与内部类型。**看到「另有重载」这类表述时去读源码确认签名**，别猜。

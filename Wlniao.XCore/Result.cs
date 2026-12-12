@@ -39,7 +39,6 @@ namespace Wlniao
         /// <summary>
         /// 返回的数据
         /// </summary>
-        // [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         // 注意：这里必须是 WhenWritingDefault，不能是 WhenWritingNull。
         // Data 是 T?，当 T 为 int/long/bool/DateTime 等值类型时，运行时属性类型是非空值类型，
         // System.Text.Json 会对 WhenWritingNull 抛 InvalidOperationException(IgnoreConditionOnValueTypeInvalid)，
@@ -51,7 +50,6 @@ namespace Wlniao
         /// <summary>
         /// 返回的消息内容
         /// </summary>
-        // [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         [System.Text.Json.Serialization.JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Message { get; set; } = null;
 
@@ -59,7 +57,6 @@ namespace Wlniao
         /// 是否存在错误情况
         /// </summary>
         /// <returns></returns>
-        // [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         [System.Text.Json.Serialization.JsonIgnore(Condition = JsonIgnoreCondition.Always)]
         public bool Success => Code == 200;
 

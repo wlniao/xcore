@@ -1,7 +1,8 @@
 # Wlniao.AspNetCore · API 参考手册
 
 > 参考手册，不是 `AGENTS.md`。执行约定见项目根 `AGENTS.md`；通用工具见 `Wlniao.XCore.md`；**限流/封禁见 `Wlniao.AspNetCore.RateLimit.md`**。
-> 依据源码版本 **10.0.10**。签名以源码与包内 XML 注释为准，省略部分重载。
+> 新项目优先用 `dotnet-inspect` 发现 NuGet 包内的 `wlniao-aspnetcore` 技能（名称/版本/简介/路径），再用 `dotnet-package-skills install` 入仓；本文仅给无法使用包内技能的老工具兜底。
+> 依据源码版本 **10.0.11**。签名以源码与包内 XML 注释为准，省略部分重载。
 
 ## 0. 包与兼容边界
 
@@ -58,6 +59,136 @@ app.UseRouting();
 app.MapControllers();
 app.Run();
 ```
+
+### 两种服务方案：MVC / Minimal API
+
+上面的 `AddControllers()` + `MapControllers()` 是 **MVC 方案**；`EngineController`、`XCoreController`、`XApiController` 的公开 API 保持不变，既有控制器无需改动。
+
+**Minimal API 方案**使用并行基类（命名空间 `Wlniao.Endpoints`）：
+
+| 原 MVC 基类 | Minimal API 基类 | 职责 |
+|---|---|---|
+| `Wlniao.Engine.EngineController` | `Wlniao.Endpoints.EngineEndpointBase` | `IContext` 初始化、鉴权、错误码、SKey 加密 |
+| `Wlniao.Mvc.XCoreController` | `Wlniao.Endpoints.XCoreEndpointBase` | 请求参数读取、通用响应头、错误页 |
+| `Wlniao.Mvc.XApiController` | `Wlniao.Endpoints.XApiEndpointBase` | SM3 签名、时间窗、重放拦截、SM4 报文 |
+
+```csharp
+using Wlniao.Endpoints;
+
+builder.Services.AddScoped<OrderEndpoint>();   // 派生自 XCoreEndpointBase 或 XApiEndpointBase
+var app = builder.Build();
+
+app.MapPost("/api/order", ApiEndpoint.Handler<OrderEndpoint>(e => e.Create()));
+app.MapGet("/api/order", ApiEndpoint.Handler<OrderEndpoint>(e => e.List()));
+```
+
+`ApiEndpoint.Handler<T>` 从 DI 解析端点、注入 `HttpContext` 并写出 `ApiReply`；端点方法返回 `ApiReply`（用 `Json` / `JsonStr` / `Error` / `Unauthorized` 构造）。`EngineEndpointBase` 的构造参数需注入 `Wlniao.Engine.IContext`，`XApiEndpointBase` 的派生类必须在构造函数里给 `token` 赋值。两套方案的 HTTP 状态码、数字 `code`、`X-TraceId` / `X-UseTime` / `X-Service` 响应头及加解密/签名约定一致；共用实现位于 `Wlniao.AspNetCore.Shared`，后续修改只需改一处，不要修改既有控制器的公开 API 来适配 Minimal API。
+
+### 从 MVC 迁移到 Minimal API
+
+推荐**渐进式迁移**：保留 `AddControllers()` / `MapControllers()`，逐个把控制器动作改写成端点并显式映射；全部迁移完成后再移除 MVC 注册。两套方案可长期并存，回退只需删掉对应 `MapGet` / `MapPost`。
+
+**1）注册端点并显式映射原路由**
+
+```csharp
+builder.Services.AddControllers();                 // 迁移期间保留
+builder.Services.AddScoped<OrderEndpoint>();       // Scoped/Transient，不要 Singleton
+var app = builder.Build();
+
+app.MapControllers();                              // 旧 MVC 路由继续可用
+app.MapPost("/api/order/create", ApiEndpoint.Handler<OrderEndpoint>(e => e.Create()));
+```
+
+Minimal API 没有 `{controller}/{action}` 约定，**必须显式写出原路径与原 HTTP 方法**；`do` 查询参数仍会影响 `Method` 与错误输出格式（JSON/HTML）。
+
+**2）类与返回类型对照**
+
+| MVC | Minimal API | 备注 |
+|---|---|---|
+| `public IActionResult Action()` | `public ApiReply Action()` | 用 `Json` / `JsonStr` / `Error` / `ErrorMsg` / `Unauthorized` 构造 |
+| `protected IActionResult Invoke(...)` | `protected Task<ApiReply> Invoke(...)` | 引擎鉴权与错误码自动处理 |
+| `Json(obj)` / `JsonStr(str)` | `Json(obj)` / `JsonStr(str)` | 同名 |
+| `ErrorResult(code, e)` | `Invoke` 自动处理，或 `Error(code, message)` | HTTP 状态与数字 code 约定不变 |
+| `NotAuthorized()` | `Unauthorized()` | HTTP 401 + code 401 |
+| `RedirectWait(url, sec)` | `RedirectWait(url, sec)` | 同名 |
+
+请求侧 `GetRequest` / `GetRequestNoSecurity` / `GetRequestSecurity` / `PostRequest` / `PostRequestAsync` / `HeaderRequest` / `GetPostString` / `ClientIP` / `TraceId` / `Method` 等名称保持一致，内部调用同一份 `RequestSupport`。
+
+**3）典型改写**
+
+```csharp
+// 原 MVC
+public class OrderController : XCoreController
+{
+    [Route("order/detail")]
+    public IActionResult Detail()
+    {
+        var id = GetRequestNoSecurity("id");
+        if (string.IsNullOrEmpty(id)) return ErrorMsg("缺少参数 id");
+        OpenUseTime();
+        return Json(_svc.Get(id));
+    }
+}
+
+// 新 Minimal API
+public sealed class OrderEndpoint : XCoreEndpointBase
+{
+    private readonly IOrderService svc;
+    public OrderEndpoint(IOrderService svc) => this.svc = svc;
+
+    public ApiReply Detail()
+    {
+        var id = GetRequestNoSecurity("id");
+        if (string.IsNullOrEmpty(id)) return ErrorMsg("缺少参数 id");
+        OpenUseTime();
+        return Json(svc.Get(id));
+    }
+}
+```
+
+```csharp
+// 原 MVC：XApiController
+public class ApiController : XApiController
+{
+    public ApiController() => token = "0123456789abcdef";
+    public IActionResult Create() => Check(req => OutSuccess(new Dictionary<string, object> { ["id"] = 1 }));
+}
+
+// 新 Minimal API：XApiEndpointBase
+public sealed class ApiEndpointV2 : XApiEndpointBase
+{
+    public ApiEndpointV2() => token = "0123456789abcdef";
+    public ApiReply Create() => Check(req => OutSuccess(new Dictionary<string, object> { ["id"] = 1 }));
+}
+```
+
+```csharp
+// 原 MVC：EngineController
+public sealed class ProfileController : EngineController
+{
+    public ProfileController(IContext ctx) : base(ctx) { }
+    public Task<IActionResult> Get() => Invoke(ctx => Task.FromResult<object>(Load(ctx)));
+}
+
+// 新 Minimal API：EngineEndpointBase
+public sealed class ProfileEndpoint : EngineEndpointBase
+{
+    public ProfileEndpoint(IContext ctx) : base(ctx) { }
+    public Task<ApiReply> Get() => Invoke(ctx => Task.FromResult<object?>(Load(ctx)));
+}
+```
+
+`XApiEndpointBase` 的派生类**必须在构造函数中给 `token` 赋值**；`EngineEndpointBase` 的派生类必须把注入的 `IContext` 传给 `base(ctx)`。
+
+**4）迁移检查清单**
+
+- [ ] 显式映射原路径与 HTTP 方法，保留 `do` 参数约定。
+- [ ] DI 注册为 `Scoped`/`Transient`，端点实例持有 `HttpContext`，不要注册为 Singleton。
+- [ ] `IActionResult` 改为 `ApiReply`；`Check` 的回调签名从 `Func<Dictionary<string,object>, IActionResult>` 改为 `Func<Dictionary<string,object>, ApiReply>`。
+- [ ] MVC 中 `Json` / `ClientIP` / `TraceId` 等是 `public`，端点中是 `protected`；外部调用请改为返回响应，或在端点内使用。
+- [ ] `OnActionExecuting` / `OnActionExecuted` 中的自定义逻辑移到端点方法内或重写 `ApplyContextHeaders()`；`RequestSecurity` / `ErrorMsg` 需显式判断。
+- [ ] AOT 载荷用字典或登记过的 DTO，继续禁用匿名类型。
+- [ ] 文件/流式响应用原生 `Results.File` 或自定义 `RequestDelegate`，不要走 `ApiEndpoint.Handler<T>`；无法转换为 `ApiReply` 的 `IActionResult` 会抛 `NotSupportedException`，不再静默丢弃。
 
 ```csharp
 // Controllers/OrderController.cs
@@ -137,7 +268,7 @@ IActionResult? Check(Func<Dictionary<string, object>, IActionResult> func)
 // 入参：timestamp(Unix 秒) + data(SM4EncryptECBToHex 的 JSON) + sign(SM3(timestamp+data+token))
 ```
 
-**失败**：`return Json(result)`，即序列化 `ApiResult<object>`（`node`/`debuger`/`ExtendData` 是 `[JsonIgnore]`，不进报文）。
+**失败**：走 `XApiSupport.Check` 手拼字典（`ToResultDictionary`），不是序列化 `ApiResult<object>`；`message`/`code`/`traceid`/`sign`/`data` 为 null 时统一输出空字符串 `""`，`success`/`tips` 仍是布尔值。`node`/`debuger`/`ExtendData` 不进报文。
 失败码不统一，前两个塞在 `data`、其余塞在 `code`：
 
 | 场景 | 字段 | 值 |
@@ -257,7 +388,7 @@ string UrlDomain
 string UrlReferer
 string UserAgent
 string GetPlatform   // wxwork / weixin / alipay / dingtalk / wlniao / wlnapp / other
-string TraceId       // 取 wln-trace-id，无则生成，并从响应头 X-TraceId 回传
+string TraceId       // 优先取请求头 X-TraceId（兼容 wln-trace-id），无则生成，并从响应头 X-TraceId 回传
 ```
 
 > ⚠️ **`GetRequest` 是"检测并拦截"，不是"过滤后返回"**：内部会把含 `; | / ( ) [ ] { } % * ! ' . < > "`

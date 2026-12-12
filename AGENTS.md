@@ -3,7 +3,7 @@
 本文件面向**本仓库的维护者**（修改 XCore / AspNetCore / XCenter / Tasker 源码的人）。
 `Reference/Wlniao/AGENTS.md` 是分发给**业务项目使用者**的模板，不要与本文互相替换或合并。
 
-当前统一版本：**10.0.10**。目标框架：`net8.0` / `net10.0`。当前版本变更记录见 `CHANGELOG.md`。
+当前统一版本：**10.0.11**。目标框架：`net8.0` / `net10.0`。当前版本变更记录见 `CHANGELOG.md`。
 
 快速定位与测试套路见第 10 节；改代码前先按第 5、6 节确认边界。
 
@@ -17,7 +17,8 @@
 | `Wlniao.Tasker/` | 后台任务与 MQTT；开 Trim/AOT 分析器 |
 | `Wlniao.XCore.NTest/` | NUnit 测试；因命名空间冲突使用 `extern alias xcore` |
 | `Wlniao.XCore.AotCompatTest/` | NativeAOT 冒烟工程；**未加入 `Wlniao.XCore.sln`**，需单独构建 |
-| `Reference/Wlniao/` | 面向业务项目的 AI 接入材料：`AGENTS.md` 模板 + 三份参考手册 |
+| `Wlniao.*/skills/` | 四包随包分发的 AI 技能（自包含 `SKILL.md`）；包内版本优先于 `Reference/` 手册 |
+| `Reference/Wlniao/` | 面向业务项目的 AI 接入材料：`AGENTS.md` 模板 + 五份参考手册（老工具兜底，不随包分发） |
 | `CHANGELOG.md` / `Todo.md` | 发布说明与未处理事项；改公共 API 或行为时同步更新 |
 
 ### 关键子目录速查（按需读，不必遍历全仓）
@@ -28,6 +29,8 @@
 | `Wlniao.XCore/Net/` | `HttpClientManager` / `CustomHttpClientHandler` / `RedisClient` / `Dns/`（`DnsTool` 查询入口 + 各 RR 记录类型，共 20 个文件） |
 | `Wlniao.XCore/XServer/` | `XApi`、`XStorage`、`ApiSignGuard`（签名 / 时间窗 / 重放） |
 | `Wlniao.XCore/JsonContext.cs`、`Wlniao.XCenter/JsonContext.cs` | AOT 源生成登记；新增载荷类型两处都要检查 |
+| `Wlniao.AspNetCore/Endpoints/` | Minimal API 并行方案：`ApiReply` / `ApiEndpointBase` / `EngineEndpointBase` / `XCoreEndpointBase` / `XApiEndpointBase` 与 `ApiEndpoint.Handler<T>` |
+| `Wlniao.AspNetCore/Shared/` | MVC 与 Minimal API 共用的 `RequestSupport` / `ReplySupport` / `EngineSupport` / `XApiSupport`；协议改动只改这里 |
 | `Wlniao.AspNetCore/Middleware/` | `RateLimit*` / `RedisRateLimitBanStore`；XFF 默认行为在 `RateLimitMiddleware.cs` 的 `ClientIpResolver` |
 | `Wlniao.AspNetCore/Mvc/` | `XApiController` / `XCoreController` / `ResponseJson` |
 | `Wlniao.XCenter/XCenter/` | `Context`、`XAppController`、`XSession`、EMI 控制器 |
@@ -97,7 +100,8 @@ dotnet build Wlniao.XCore.AotCompatTest/Wlniao.XCore.AotCompatTest.csproj -p:Res
 - 根目录 `README.md`：升级差异表 + 文档版本基线。
 - 对应包 README（如 `Wlniao.XCenter/README.md`）：API 变动与迁移方式。
 - `Reference/Wlniao/AGENTS.md`：反例对照 / 自检清单（高频误用时）。
-- `Reference/Wlniao/Wlniao.XCore.md` / `Wlniao.AspNetCore.md` / `Wlniao.AspNetCore.RateLimit.md`：顶部版本基线与签名段落。
+- `Reference/Wlniao/Wlniao.XCore.md` / `Wlniao.AspNetCore.md` / `Wlniao.AspNetCore.RateLimit.md` / `Wlniao.XCenter.md` / `Wlniao.Tasker.md`：顶部版本基线与签名段落。
+- `Wlniao.*/skills/SKILL.md`：MUST 规则与 `metadata.version`；新规则先写技能，跨包通用再回写业务模板。
 - `Todo.md`：尚未处理的事项同步标记为完成。
 - 回归测试：覆盖新增行为与破坏性变更。
 
@@ -138,6 +142,9 @@ vX.Y.Z 简短主题
 | 核心库签名与配置 | `Reference/Wlniao/Wlniao.XCore.md` |
 | 宿主、控制器、报文 | `Reference/Wlniao/Wlniao.AspNetCore.md` |
 | 限流与动态封禁 | `Reference/Wlniao/Wlniao.AspNetCore.RateLimit.md` |
+| XCenter 出站与上下文 | `Reference/Wlniao/Wlniao.XCenter.md` |
+| Tasker 常驻任务与 MQTT | `Reference/Wlniao/Wlniao.Tasker.md` |
+| 包内 AI 技能 | `Wlniao.*/skills/SKILL.md`（随包分发） |
 | 发布与破坏性变更 | `CHANGELOG.md` |
 | 未处理事项 | `Todo.md` |
 | 本文没写的实现细节 | 源码与包内 XML 注释 |
@@ -153,4 +160,31 @@ vX.Y.Z 简短主题
 - **环境变量与配置快照**：`Config.GetConfigs` 读 `_env` 快照，`Environment.SetEnvironmentVariable` 后要 `Config.ReloadEnvironment()`；`Config.GetSetting` 会回写 `xcore.config`，测试优先用 env + `GetConfigs`，结束时同样 `ReloadEnvironment()` 恢复。
 - **本地包顺序不能跳**：测试工程以 `ProjectReference` 引用 `Wlniao.AspNetCore`，但 AspNetCore 以 `PackageReference` 引用本地 `Wlniao.XCore` 包；只改 XCore 也要先 `dotnet build Wlniao.XCore/...` 生成包，再跑 `dotnet test ... -p:RestoreAdditionalProjectSources=/.nuget`，否则测的是旧 DLL。
 - **验证节奏**：先 `dotnet test ... --filter 'FullyQualifiedName~XxxTests'` 定点跑，再 `--no-build` 跑全套；改加密 / 时间 / 证书 / 缓存 / JSON / 签名必须跑全套（见第 2 节）。
+- **MVC / Minimal API 两套方案共用实现**：既有 `EngineController` / `XCoreController` / `XApiController` 公开 API 不动；新增端点能力放在 `Wlniao.AspNetCore/Endpoints/`（`Wlniao.Endpoints`），复用 `ApiEndpoint.Handler<T>` 映射。协议/请求/响应逻辑统一放在 `Wlniao.AspNetCore/Shared/`，两套模式都委托过去，改一处即可。
 - **文档同步按改动类型走**：改配置键或默认值 → 代码默认值 + `Reference/Wlniao/Wlniao.XCore.md` 配置表与说明段 + `CHANGELOG.md` + `README.md` 升级差异表；改 AOT 载荷 → 两个 `JsonContext` + 手册；破坏性变更补迁移示例（见第 6 节）。
+
+## 11. AI 技能与 Reference 文档维护流程
+
+四个包自 10.0.11 起随包分发 `skills/<name>/SKILL.md`。文档与技能不是双写关系，按下面分工维护：
+
+| 内容 | 权威来源 | 其它文件的做法 |
+|---|---|---|
+| API 签名、配置项、反例 | `Wlniao.*/skills/SKILL.md` | 技能自包含；`Reference/` 仅老工具兜底，不随包分发 |
+| 每个包的 MUST 规则、签名、配置、反例与激活描述 | `Wlniao.*/skills/SKILL.md` | 全部内嵌，不再引用包内 `reference/`；业务模板 `AGENTS.md` 不再新增同类细则 |
+| 跨包工作流（命令、版本核对、边界、文档索引） | `Reference/Wlniao/AGENTS.md` | 包内技能可用时以技能为准 |
+| 维护者流程 | 本文 | 不随包分发，不镜像技能内容 |
+
+改动顺序（公共 API / 配置键 / 行为发生变化时）：
+
+1. 先改对应 Reference 手册（签名、配置、反例）。XCenter / Tasker 没有手册时先补手册，不要把知识只留在技能里。
+2. 若改变了 MUST 规则，再改对应 `SKILL.md`；只调激活率时只改 frontmatter 的 `description`，不要动正文。
+3. 仅当规则跨包通用时才改 `Reference/Wlniao/AGENTS.md`；新规则一律先写技能，再决定是否回写。
+4. 发版时同步：四个 csproj `<Version>` + 内部 `PackageReference` + `CHANGELOG.md` + 根 `README.md` + 五份手册基线 + 两份 `AGENTS.md` + 四个 `SKILL.md` 的 `metadata.version` + `Todo.md`。
+5. 按第 2 节顺序重建四个包，跑 `SkillPackageConsistencyTests` 与全套测试，再单独构建 AOT 冒烟工程。
+
+约束：
+
+- 技能正文自包含，覆盖高频签名、配置、反例与自检；不再打包 `reference/`，也不在技能里引用 `reference/`。
+- `Reference/Wlniao/` 下的五份手册只保留在仓库，供无法使用包内技能的老工具按需下载；新用户一律以包内 `SKILL.md` 为准。
+- 不引入 build 时自动安装 targets；业务项目先用 `dotnet-inspect` 发现依赖技能、再用 `dotnet-package-skills install` 入仓，激活与入仓保持显式；不要在技能正文里要求 AI 反过来运行发现工具。
+- `Wlniao.XCore.NTest` 的 `SkillPackageConsistencyTests` 会校验 frontmatter 版本、五份手册基线、nupkg 只带自包含 `SKILL.md` 且不含 `reference/`，以及技能没有落到 `skills/` 根目录；这些项不要再人工目测。
