@@ -1,4 +1,4 @@
-﻿/*==============================================================================
+/*==============================================================================
     文件名称：StringUtil.cs
     适用环境：CoreCLR 5.0,.NET Framework 2.0/4.0/5.0
     功能描述：对常见字符串操作方法的封装
@@ -41,6 +41,25 @@ namespace Wlniao.Text
         /// <returns></returns>
         [GeneratedRegex("<title>(.*)</title>")]
         private static partial Regex HtmlTitleRegex();
+
+        [GeneratedRegex(@"[;|\/|\(|\)|\[|\]|\}|\{|%|\*|!|\']")]
+        private static partial Regex SqlUnsafeCharsRegex();
+
+        [GeneratedRegex("<script.*?</script>", System.Text.RegularExpressions.RegexOptions.Singleline)]
+        private static partial Regex ScriptBlockRegex();
+
+        [GeneratedRegex("^[\u4e00-\u9fa5]$")]
+        private static partial Regex SingleChineseCharRegex();
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Regex> HoldTagRegexCache = new();
+
+        private static readonly Regex TokenSeperatorRegex = new("[,;.!?'，。？：；‘’！“”—……、《》<>{}【】]", System.Text.RegularExpressions.RegexOptions.IgnorePatternWhitespace);
+
+        [GeneratedRegex(@"\\u[0123456789abcdef]{4}", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+        private static partial Regex UnicodeEscapeRegex();
+
+        [GeneratedRegex("[^\u4e00-\u9fa5]")]
+        private static partial Regex NonChineseCharsRegex();
 
         /// <summary>
         /// 检查字符串是否是 null 或者空白字符。不同于.net自带的string.IsNullOrEmpty，多个空格在这里也返回true。
@@ -475,6 +494,7 @@ namespace Wlniao.Text
         /// </summary>
         /// <param name="str">要判断字符串</param>
         /// <returns>判断结果</returns>
+        [Obsolete("字符黑名单无法防住编码绕过等注入手法，请改用参数化查询 / ORM，不要依赖本方法做安全边界")]
         public static bool IsSafeSqlString(string str)
         {
             return !Regex.IsMatch(str, @"[;|\/|\(|\)|\[|\]|\}|\{|%|\*|!|\']");
@@ -484,13 +504,14 @@ namespace Wlniao.Text
         /// </summary>
         /// <param name="str">要处理的字符串</param>
         /// <returns>安全的Sql参数值</returns>
+        [Obsolete("字符黑名单无法防住编码绕过等注入手法，请改用参数化查询 / ORM，不要依赖本方法做安全边界")]
         public static string GetSafeSqlString(string str)
         {
             if (string.IsNullOrEmpty(str))
             {
                 return str;
             }
-            return Regex.Replace(str, @"[;|\/|\(|\)|\[|\]|\}|\{|%|\*|!|\']", "");
+            return SqlUnsafeCharsRegex().Replace(str, "");
         }
         /// <summary>
         /// 获取安全的Sql参数值
@@ -498,12 +519,13 @@ namespace Wlniao.Text
         /// <param name="str"></param>
         /// <param name="tolower"></param>
         /// <returns></returns>
+        [Obsolete("字符黑名单无法防住编码绕过等注入手法，请改用参数化查询 / ORM，不要依赖本方法做安全边界")]
         public static string GetSafeSqlString(string str, bool tolower)
         {
             if (tolower)
-                return Regex.Replace(str, @"[;|\/|\(|\)|\[|\]|\}|\{|%|\*|!|\']", "").ToLower();
+                return SqlUnsafeCharsRegex().Replace(str, "").ToLower();
             else
-                return Regex.Replace(str, @"[;|\/|\(|\)|\[|\]|\}|\{|%|\*|!|\']", "");
+                return SqlUnsafeCharsRegex().Replace(str, "");
         }
         /// <summary>
         /// 是否为ip
@@ -521,11 +543,12 @@ namespace Wlniao.Text
         /// <returns></returns>
         public static bool IsIPv4(string ip)
         {
-            if (string.IsNullOrEmpty(ip))
+            if (string.IsNullOrEmpty(ip) || ip.Split('.').Length != 4)
             {
                 return false;
             }
-            return Regex.IsMatch(ip, @"^((2[0-4]\d|25[0-5]|[01]?\d\d?)\.){3}(2[0-4]\d|25[0-5]|[01]?\d\d?)$");
+            return System.Net.IPAddress.TryParse(ip, out var address)
+                && address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork;
         }
         /// <summary>
         /// 是否为IPv6地址
@@ -615,7 +638,7 @@ namespace Wlniao.Text
             {
                 return false;
             }
-            else if (Convert.ToInt(str.Substring(6, 4)) < 1900 || Convert.ToInt(str.Substring(6, 4)) > DateTime.Now.Year)
+            else if (Convert.ToInt(str.Substring(6, 4)) < 1900 || Convert.ToInt(str.Substring(6, 4)) > DateTime.UtcNow.Year)
             {
                 return false;
             }
@@ -921,12 +944,19 @@ namespace Wlniao.Text
         /// <returns></returns>
         public static string CreateRndStr(int length)
         {
-            var valid = "0123456789";
-            var res = "";
-            var rnd = new Random();
-            while (0 < length--)
-                res += valid[rnd.Next(valid.Length)];
-            return res;
+            const string valid = "0123456789";
+            if (length <= 0)
+            {
+                return "";
+            }
+            // 密钥/令牌场景可能复用本方法，必须用 CSPRNG 而非 System.Random（可预测）
+            var bytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(length);
+            var res = new System.Text.StringBuilder(length);
+            for (var i = 0; i < length; i++)
+            {
+                res.Append(valid[bytes[i] % valid.Length]);
+            }
+            return res.ToString();
         }
         /// <summary>
         /// 生成一个指定长度的随机字符串(包含字母)
@@ -936,11 +966,18 @@ namespace Wlniao.Text
         public static string CreateRndStrE(int length)
         {
             const string valid = "0123456789abcdefghijklmnopqrstuvwxyz";
-            var res = "";
-            var rnd = new Random();
-            while (0 < length--)
-                res += valid[rnd.Next(valid.Length)];
-            return res;
+            if (length <= 0)
+            {
+                return "";
+            }
+            // 通讯密钥会走本方法，必须用 CSPRNG
+            var bytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(length);
+            var res = new System.Text.StringBuilder(length);
+            for (var i = 0; i < length; i++)
+            {
+                res.Append(valid[bytes[i] % valid.Length]);
+            }
+            return res.ToString();
         }
         /// <summary>
         /// 对字符串数组进行排序
@@ -1056,32 +1093,41 @@ namespace Wlniao.Text
             return CloseHtml(unclosedHtml);
         }
 
+        private static readonly string[] HtmlCloseTags = { "strong", "b", "i", "u", "em", "font", "span", "label", "pre", "td", "th", "tr", "tbody", "table", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "p", "div" };
+        private static readonly Regex[] HtmlCloseOpenRegex;
+        private static readonly Regex[] HtmlCloseCloseRegex;
+
+        static StringUtil()
+        {
+            HtmlCloseOpenRegex = new Regex[HtmlCloseTags.Length];
+            HtmlCloseCloseRegex = new Regex[HtmlCloseTags.Length];
+            for (var i = 0; i < HtmlCloseTags.Length; i++)
+            {
+                HtmlCloseOpenRegex[i] = new Regex("<" + HtmlCloseTags[i] + "[^>]*>", RegexOptions.IgnoreCase);
+                HtmlCloseCloseRegex[i] = new Regex("</" + HtmlCloseTags[i] + ">", RegexOptions.IgnoreCase);
+            }
+        }
+
         /// <summary>
-        /// 关闭未结束的 html 标签
-        /// (TODO 本方法临时使用，待重写)
+        /// 关闭未结束的 HTML 标签，按预定义标签顺序补全缺失的闭合标签。
         /// </summary>
-        /// <param name="unClosedHtml"></param>
-        /// <returns></returns>
+        /// <param name="unClosedHtml">待处理的 HTML 片段，为 null 时返回空字符串。</param>
+        /// <returns>补全闭合标签后的 HTML 字符串。</returns>
         public static string CloseHtml(string unClosedHtml)
         {
             if (unClosedHtml == null) return "";
-            var arrTags = new[] { "strong", "b", "i", "u", "em", "font", "span", "label", "pre", "td", "th", "tr", "tbody", "table", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "p", "div" };
-
-            for (var i = 0; i < arrTags.Length; i++)
+            for (var i = 0; i < HtmlCloseTags.Length; i++)
             {
-
-                var re = new Regex("<" + arrTags[i] + "[^>]*>", RegexOptions.IgnoreCase);
-                var openCount = re.Matches(unClosedHtml).Count;
+                var openCount = HtmlCloseOpenRegex[i].Matches(unClosedHtml).Count;
                 if (openCount == 0) continue;
 
-                re = new Regex("</" + arrTags[i] + ">", RegexOptions.IgnoreCase);
-                var closeCount = re.Matches(unClosedHtml).Count;
+                var closeCount = HtmlCloseCloseRegex[i].Matches(unClosedHtml).Count;
 
                 var unClosedCount = openCount - closeCount;
 
                 for (var k = 0; k < unClosedCount; k++)
                 {
-                    unClosedHtml += "</" + arrTags[i] + ">";
+                    unClosedHtml += "</" + HtmlCloseTags[i] + ">";
                 }
             }
 
@@ -1182,7 +1228,7 @@ namespace Wlniao.Text
         public static string ResetScript(string html)
         {
 
-            var reg = new Regex("<script.*?</script>", RegexOptions.Singleline);
+            var reg = ScriptBlockRegex();
 
             var mlist = reg.Matches(html);
             var sb = new StringBuilder();
@@ -1402,14 +1448,14 @@ namespace Wlniao.Text
             var ch = true;
             var len = strN.Length;
             if (len > 24)
-                throw new Exception("输入的数字过大，无法转换");
+                throw new ArgumentOutOfRangeException(nameof(number), "输入的数字过大，无法转换");
             var strResult = "";
             var strSz = new string[len];
             for (var i = 0; i < len; i++)
             {
                 strSz[i] = strN.Substring(i, 1);
                 if (!Regex.IsMatch(strSz[i], "^[0-9]$"))
-                    throw new Exception("输入的数字含有非数字符号");
+                    throw new FormatException("输入的数字含有非数字符号");
                 if (strSz[0] == "0" && ch)//检验首位出现零的情况
                 {
                     if (i != len - 1 && strSz[i] == "0" && strSz[i + 1] != "0")
@@ -1531,7 +1577,7 @@ namespace Wlniao.Text
         {
             if (!string.IsNullOrEmpty(html))
             {
-                html = Regex.Replace(html, "<[^>]*>", "");
+                html = HtmlReg.Replace(html, "");
                 html = html.Replace("&nbsp;", " ");
             }
             return html;
@@ -1552,7 +1598,8 @@ namespace Wlniao.Text
                 }
                 // <(?!((/?\s?li\b)|(/?\s?ul\b)|(/?\s?a\b)|(/?\s?img\b)|(/?\s?br\b)|(/?\s?span\b)|(/?\s?b\b)))[^>]+> 
                 var regStr = string.Format(@"<(?!((/?\s?{0})))[^>]+>", string.Join(@"\b)|(/?\s?", holdTags));
-                var reg = new Regex(regStr, RegexOptions.CultureInvariant | RegexOptions.Multiline | RegexOptions.IgnoreCase);
+                var reg = HoldTagRegexCache.GetOrAdd(regStr, pattern =>
+                    new Regex(pattern, RegexOptions.CultureInvariant | RegexOptions.Multiline | RegexOptions.IgnoreCase));
 
                 return reg.Replace(html, "");
             }
@@ -1601,11 +1648,12 @@ namespace Wlniao.Text
                 }
             }
             //取出截取字符串中的HTML标记
-            var tempResult = result.ToString().Replace("(>)[^<>]*(<?)", "$1$2");
+            // 正确用 Regex.Replace：string.Replace 只做字面量替换，原写法是 no-op
+            var tempResult = Regex.Replace(result.ToString(), "(>)[^<>]*(<?)", "$1$2");
             //去掉不需要结素标记的HTML标记
-            tempResult = tempResult.Replace(@"</?(AREA|BASE|BASEFONT|BODY|BR|COL|COLGROUP|DD|DT|FRAME|HEAD|HR|HTML|IMG|INPUT|ISINDEX|LI|LINK|META|OPTION|P|PARAM|TBODY|TD|TFOOT|TH|THEAD|TR|area|base|basefont|body|br|col|colgroup|dd|dt|frame|head|hr|html|img|input|isindex|li|link|meta|option|p|param|tbody|td|tfoot|th|thead|tr)[^<>]*/?>", "");
+            tempResult = Regex.Replace(tempResult, @"</?(AREA|BASE|BASEFONT|BODY|BR|COL|COLGROUP|DD|DT|FRAME|HEAD|HR|HTML|IMG|INPUT|ISINDEX|LI|LINK|META|OPTION|P|PARAM|TBODY|TD|TFOOT|TH|THEAD|TR|area|base|basefont|body|br|col|colgroup|dd|dt|frame|head|hr|html|img|input|isindex|li|link|meta|option|p|param|tbody|td|tfoot|th|thead|tr)[^<>]*/?>", "");
             //去掉成对的HTML标记
-            tempResult = tempResult.Replace(@"<([a-zA-Z]+)[^<>]*>(.*?)</\1>", "$2");
+            tempResult = Regex.Replace(tempResult, @"<([a-zA-Z]+)[^<>]*>(.*?)</\1>", "$2");
             //用正则表达式取出标记
             pattern = ("<([a-zA-Z]+)[^<>]*>");
             m = Regex.Matches(tempResult, pattern);
@@ -1725,7 +1773,7 @@ namespace Wlniao.Text
         public static string Chs2Pinyin(string chrstr)
         {
             // 匹配中文字符
-            var regex = new Regex("^[\u4e00-\u9fa5]$");
+            var regex = SingleChineseCharRegex();
             var pyString = "";
             var noWChar = chrstr.ToCharArray();
             for (var j = 0; j < noWChar.Length; j++)
@@ -1748,7 +1796,7 @@ namespace Wlniao.Text
         public static string Chs2PinyinSplit(string chrstr)
         {
             // 匹配中文字符
-            var regex = new Regex("^[\u4e00-\u9fa5]$");
+            var regex = SingleChineseCharRegex();
             var pyString = "";
             var noWChar = chrstr.ToCharArray();
             for (var j = 0; j < noWChar.Length; j++)
@@ -1843,7 +1891,7 @@ namespace Wlniao.Text
         {
             if (string.IsNullOrEmpty(str))
                 return 0;
-            var seperatorReg = new Regex("[,;.!?'，。？：；‘’！“”—……、《》<>{}【】]", RegexOptions.IgnorePatternWhitespace);
+            var seperatorReg = TokenSeperatorRegex;
             return seperatorReg.Matches(str).Count;
         }        
         /// <summary>
@@ -1901,7 +1949,7 @@ namespace Wlniao.Text
 
             var outStr = unicodeString;
 
-            var re = new Regex("\\\\u[0123456789abcdef]{4}", RegexOptions.IgnoreCase);
+            var re = UnicodeEscapeRegex();
             var mc = re.Matches(unicodeString);
             foreach (Match ma in mc)
             {
@@ -1981,11 +2029,37 @@ namespace Wlniao.Text
         }
 
         /// <summary>
+        /// 是否命中敏感词（自动过滤符号，只支持中文）。与 StringUtil 其它 Is*/Has* 一致返回 bool；
+        /// 需要命中明细时用 <see cref="CheckSensitiveWordsZhcn(string, string, int)"/>
+        /// </summary>
+        /// <param name="content">需要检测的内容</param>
+        /// <param name="blackwords">需要检测的关键字，如：(超强|抗干扰|敏感词)</param>
+        /// <param name="times">最低命中次数（命中次数须大于该值）</param>
+        /// <returns>true 表示命中至少一次（超过 times 阈值）</returns>
+        public static bool HasSensitiveWordsZhcn(string content, string blackwords, int times = 0)
+        {
+            return CheckSensitiveWordsZhcn(content, blackwords, times).success;
+        }
+
+        /// <summary>
+        /// 是否命中敏感词（自动过滤符号）。与 StringUtil 其它 Is*/Has* 一致返回 bool；
+        /// 需要命中明细时用 <see cref="CheckSensitiveWords(string, string, int)"/>
+        /// </summary>
+        /// <param name="content">需要检测的内容</param>
+        /// <param name="blackwords">需要检测的关键字</param>
+        /// <param name="times">最低命中次数（命中次数须大于该值）</param>
+        /// <returns>true 表示命中</returns>
+        public static bool HasSensitiveWords(string content, string blackwords, int times = 0)
+        {
+            return CheckSensitiveWords(content, blackwords, times).success;
+        }
+
+        /// <summary>
         /// 检测敏感词（自动过滤符号，只支持中文）
         /// </summary>
         /// <param name="content">需要检测的内容，如：超G强抗t△干dst△扰敏■■感※◇词 kljb过＆滤jb一■＆№正■№则匹◎←配代crSBtr码（只……支{持^中#^文）</param>
         /// <param name="blackwords">需要检测的关键字，如：(超强|抗干扰|敏感词|过滤|正则匹配|代码|只支持|中文)</param>
-        /// <returns>检测到敏感词时，Result.IsValid为false，且Result.Errors为命中关键字列表</returns>
+        /// <returns>命中时 success=true 且 data 为拼接的命中片段；未命中 success=false</returns>
         public static ApiResult<string> CheckSensitiveWordsZhcn(string content, string blackwords)
         {
             return CheckSensitiveWordsZhcn(content, blackwords, 0);
@@ -1999,7 +2073,7 @@ namespace Wlniao.Text
         /// <returns>检测到敏感词时，Result.IsValid为false，且Result.Errors为命中关键字列表</returns>
         public static ApiResult<string> CheckSensitiveWordsZhcn(string content, string blackwords, int times)
         {
-            return CheckSensitiveWords(Regex.Replace(content, "[^\u4e00-\u9fa5]", ""), blackwords, times);
+            return CheckSensitiveWords(NonChineseCharsRegex().Replace(content, ""), blackwords, times);
         }
 
         /// <summary>

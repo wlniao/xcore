@@ -2,7 +2,7 @@
 
 > 本文是**参考手册**，不是 `AGENTS.md`。执行约定（该做什么、不该做什么）见项目根 `AGENTS.md`。
 > 新项目优先用 `dotnet-inspect` 发现 NuGet 包内的 `wlniao-xcore` 技能（名称/版本/简介/路径），再用 `dotnet-package-skills install` 入仓；本文仅给无法使用包内技能的老工具兜底。
-> 依据源码版本 **10.0.1**（`dotnet list package --include-transitive` 可核对实际引用版本）。
+> 依据源码版本 **10.0.12**（`dotnet list package --include-transitive` 可核对实际引用版本）。
 > 签名以源码与包内 XML 注释为准；本文省略了部分重载，标注「另有重载」处请自行确认。
 
 ## 0. 包与兼容边界
@@ -166,7 +166,7 @@ Stream  ToStream(byte[] bytes)      // 仅接受 byte[]，无 object 重载
 ```csharp
 int    ListenPort          // HTTP 监听端口（WLN_LISTEN_PORT，默认 5000）
 string ListenUrls          // 监听地址（WLN_LISTEN_URLS，默认 http://*:{ListenPort}）
-string WebNode             // 节点名（WLN_NODE，默认 xcore）
+string WebNode             // 节点名（WLN_NODE，默认进程名；ProcessPath 为 null 时回退 xcore）
 string WebHost             // 对外访问地址（WLN_HOST，默认 http://127.0.0.1:{ListenPort}）
 string XServerId           // 服务器 ID（XServerId）
 string StartupRoot         // 程序根目录（只读环境变量快照 WLN_STARTUP_ROOT，不读 xcore.config；自动剥掉 /bin）
@@ -177,7 +177,8 @@ long   PublishTime         // 当前程序发布时间（Unix）
 bool   IsDevTest           // WLN_DEVTEST == true
 bool   IsUseHttps          // 可写，默认 true
 string Webroxy             // 代理地址（Webroxy）
-string SessionEncryptKey   // 会话密钥；读配置 SessionEncryptKey，缺省由公开信息派生（旧行为）
+string SessionSafeKey      // 会话密钥；读配置 SessionSafeKey（配置旧键 SessionEncryptKey 已失效），缺省由 WebNode+进程路径+DB/Redis 密码派生
+string SessionEncryptKey   // [Obsolete] 仅属性别名，转发 SessionSafeKey（XCORE0008，下个大版本移除）；不读同名配置键
 JsonSerializerOptions JsonSerializerOptions   // 只读快照（中文不转义）；已不可直接赋值
 JsonSerializerOptions CreateJsonSerializerOptions()                  // 新建一套框架默认选项
 JsonSerializerOptions SetJsonSerializerOptions(Func<JsonSerializerOptions> factory)
@@ -361,8 +362,11 @@ string LocalGet(string key, int expireSeconds = 86400)
 string CachePath { get; set; }                           // file 后端目录
 ```
 
+> Redis 后端的 `Exists` / `Del` 返回值已按 RESP 整数回复（`:1`/`:0`）正确判定；此前 `KeyExists`/`KeyDelete` 对成功场景恒返回 `false`。
 >
+> `Wlniao.Net.RedisClient.ConnectTimeoutSeconds`（`public const int`，默认 `3` 秒）约束 TCP 连接耗时；`SocketTimeoutSeconds` 只约束收发，池满等待上限为 `GetConnectionMaxWaitSeconds`（5 秒）。连接失败会写入 `xcore` Topic 的 Error 日志。连接超时由独立计时任务实现并关闭 socket，**不使用带 `CancellationToken` 的 `ConnectAsync` 重载**，避免 .NET 10 之前取消/完成竞态把可达 Redis 误报为 `connect failed`。
 >
+> 失败日志按类别节流：`Caching.Redis.Get/Set/KeyDelete/KeyExists` 与 `RedisClient.Connect` 各用一个窗口，窗口内只输出首条，被抑制条数在下一条以 `(suppressed N similar messages)` 附带。窗口长度由 `WLN_REDIS_ERROR_LOG_INTERVAL` 配置（秒，默认 `180`，`<1` 或非法值回退默认 `180`）。**只限频，不跳过连接重试**：每次缓存调用仍会发起连接尝试。
 
 ### Wlniao.Caching.FileCache 文件缓存（file 后端的底层实现，带 L1 内存层）
 
@@ -386,6 +390,7 @@ bool   Del(string key) / Exists(string key)
 ```csharp
 string PathTool.Map(params string[] relativePath)    // 相对程序根目录 → 绝对路径：PathTool.Map("logs","a.log")
 string PathTool.JoinPath(string path1, string path2) // 跨平台拼接，不依赖根目录
+bool   PathTool.EnsureDir(string dir)                // 10.0.2 新增：建目录；已存在或空路径返回 false，本次新建返回 true
 // ⚠️ EnsureDir 不调 Map：相对路径按进程当前目录解析，要落在程序根目录请先 PathTool.Map(...)
 
 string   FileEx.Read(string absolutePath)                  // 自动识别 BOM/编码
@@ -449,6 +454,39 @@ using var client = handler.CreateHttpClient();   // 或 handler.CreateHandler() 
 
 > 工厂产出的处理器已挂框架统一证书策略，**不要在 HTTPS 场景再包一层 `SslStream`**——会造成双重加密。
 > 该策略默认收紧（按标准链校验）；确需放行自签证书时再设置 `XCore.AcceptAnyServerCertificate = true`。
+
+### Wlniao.Http 轻量 HTTP 服务（IDisposable）
+
+```csharp
+new Http(int port = 80)
+int ListenPort; int BoundPort { get; }       // BoundPort 在 Start 后可读；传 0 由系统分配
+int MaxRequestSize { get; set; }            // 默认 1MB，WLN_HTTP_MAX_REQUEST_SIZE
+int MaxConnections { get; set; }            // 默认 100，WLN_HTTP_MAX_CONNECTIONS
+int ConnectionQueueWaitMs { get; set; }     // 默认 5000，WLN_HTTP_QUEUE_WAIT_MS
+Action<Context> Handler { get; set; }
+void Start()                                // 阻塞直到 Stop；监听失败仅记日志后返回
+void Stop(TimeSpan timeout = default);      // 默认最多等 5 秒让在途请求结束
+void Dispose()
+
+// Context（单次请求）
+string Method; string Path; string RawPath; string Query;
+Dictionary<string, string> QueryParams;     // 已 URL 解码；同名键取最后一个
+Dictionary<string, string> Headers;         // 请求头，键不区分大小写
+string GetHeader(string name);
+byte[] RequestBytes; string Request;        // Request 是 UTF-8 视图，二进制用 RequestBytes
+string AuthToken; string ClientIP; long Time;
+int StatusCode; string ReasonPhrase;
+string Response; byte[] ResponseBytes;      // ResponseBytes 优先
+Dictionary<string, string> ResponseHeaders; // 自定义响应头；Content-Type 请用 ContentType
+string ContentType;                         // 默认 text/plain; charset=utf-8；置空恢复默认
+```
+
+- 任意方法（含 GET/PUT）都解析请求体；`Transfer-Encoding: chunked` 自动解码， trailer 被忽略。
+- `Path` 为 URL 解码结果，原始串在 `RawPath`；`Query` 保留第一个 `?` 后的原始串，`QueryParams` 为解码后的键值对。
+- `Token` 请求头键不区分大小写，值直接写入 `AuthToken`。
+- 超出字节上限返回 `413`；并发槽位为实例级，满时按 `ConnectionQueueWaitMs` 排队，超时返回 `503`。
+- handler 抛异常时返回 `500 Internal Server Error`，异常消息作为响应体；状态行自动补标准 reason phrase。
+- 响应头中的 `Content-Type`/`Content-Length`/`Transfer-Encoding`/`Connection`/`Date`/`Server`/`X-UseTime` 由框架控制，`ResponseHeaders` 中同名键会被忽略。
 
 ### Wlniao.Net.Dns.DnsTool DNS 查询（IDisposable）
 
@@ -604,9 +642,12 @@ int StatusCode { get; }
 new XCoreException(string message, int statusCode)
 new XCoreException(string message, int statusCode, Exception innerException)
 
+new MessageException(string message, int statusCode)                       // 10.0.2 新增
+new MessageException(string message, int statusCode, Exception innerException)
 ```
 
 两者都直接继承 `Exception`，互不继承，`catch` 不能互相替代。
+`MessageException` 当前用于 `EngineSession.Decode` 的认证失败（`Authorization error`，`StatusCode=0`）；
 `XCoreException` 的既有调用方（Redis 相关）不变。
 
 ## 6. 反例 → 正例
@@ -642,13 +683,16 @@ new XCoreException(string message, int statusCode, Exception innerException)
 | `WLN_CACHE_PATH` | `{StartupRoot}/xcore/caches` | FileCache 目录（L1 文件缓存层） |
 | `WLN_REDIS_HOST` / `WLN_REDIS_PORT` / `WLN_REDIS_DB` / `WLN_REDIS` | 端口默认 `6379` | Redis 连接 |
 | `WLN_REDIS_USER` / `WLN_REDIS_PASS` | — | Redis 账号密码（SM4 加密存储，经 `GetEncrypt` 读取） |
+| `WLN_REDIS_ERROR_LOG_INTERVAL` | `180` | Redis 失败日志节流窗口（秒，`<1` 或非法值回退默认 `180`）；不影响连接重试 |
 | `WLN_LOG_TYPE` / `WLN_LOG_LEVEL` / `WLN_LOG_PATH` / `WLN_LOG_LOCAL` / `WLN_LOG_INTERVAL` / `WLN_LOG_SERVER` | — | 日志后端与级别 |
 | `WLN_LOG_ORGID` | — | Loki 日志的 OrgId（`WLN_LOG_TYPE=loki` 时） |
 | `WLN_DEVTEST` | — | 置 `true` 开发测试态（`XCore.IsDevTest`） |
-| `WLN_CONNSTR_TYPE` / `WLN_CONNSTR_NAME` / `WLN_CONNSTR_HOST` / `WLN_CONNSTR_UID` / `WLN_CONNSTR_PWD` / `WLN_CONNSTR_*` | 见 `DbConnectInfo` | 数据库连接（另含 `WLN_CONNSTR_READONLY`/`MYSQL`/`SQLITE`/`SQLSERVER`）；`SessionEncryptKey` 派生依赖 `PWD` |
+| `WLN_CONNSTR_TYPE` / `WLN_CONNSTR_NAME` / `WLN_CONNSTR_HOST` / `WLN_CONNSTR_UID` / `WLN_CONNSTR_PWD` / `WLN_CONNSTR_*` | 见 `DbConnectInfo` | 数据库连接（另含 `WLN_CONNSTR_READONLY`/`MYSQL`/`PGSQL`/`SQLITE`/`SQLSERVER`）；`WLN_CONNSTR_TYPE=pgsql`（或 `postgresql`）走 `WLN_CONNSTR_PGSQL`，可直接给连接串，或由 `PGSQL_HOST`/`PGSQL_PORT`（默认 `5432`）/`PGSQL_NAME`/`PGSQL_UID`/`PGSQL_PWD`/`PGSQL_SSL`（默认 `prefer`）拼装 Npgsql 连接串，未显式配置类型时按 `PGSQL_*` 自动探测；`SessionSafeKey` 派生依赖 `PWD`（另依赖 `WLN_REDIS_PASS`、`WebNode`、进程路径） |
+| `WLN_HTTP_MAX_REQUEST_SIZE` / `WLN_HTTP_MAX_CONNECTIONS` / `WLN_HTTP_QUEUE_WAIT_MS` | `1048576`（字节）/ `100` / `5000`（毫秒） | 轻量 `Wlniao.Http` 服务：单请求字节上限（超出返回 413）、实例级并发槽位（超出排队，超时返回 503）；非法或 `<=0`（等待时间允许 `0`）回退默认 |
 | `WLN_ACCEPT_ANY_CERT` | `false` | 全局 TLS 放行开关（`1/true/yes/on` 才放行） |
 | `Webroxy` | — | 出网代理 |
 | `XServerId` | — | 服务器标识 |
+| `SessionSafeKey` | 由 WebNode+进程路径+DB/Redis 密码派生（缺省时） | 会话加密密钥；只读本键，**旧键 `SessionEncryptKey` 配置不生效**；多实例建议显式配置同一值 |
 
 ## 8. 提交前自检
 

@@ -1,6 +1,6 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
-        <Version>10.0.1</Version>
+        <Version>10.0.12</Version>
         <Authors>XieChaoyi</Authors>
         <Copyright>Copyright 2020 XieChaoyi</Copyright>
         <Description>Wlniao XCore for CoreCLR Framework</Description>
@@ -36,9 +36,6 @@
     <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
         <IsTrimmable>True</IsTrimmable>
     </PropertyGroup>
-    <ItemGroup>
-        <Compile Remove="Handler\**" />
-    </ItemGroup>
 
     <ItemGroup>
         <None Include="..\wlniao.png">
@@ -49,7 +46,6 @@
             <Pack>True</Pack>
             <PackagePath>\</PackagePath>
         </None>
-        <None Remove="Handler\**" />
     </ItemGroup>
 
     <ItemGroup>
@@ -59,16 +55,7 @@
         </None>
     </ItemGroup>
 
-    <!--
-      SM2 / SM3 / RSA 均已改为纯托管实现，不再依赖 BouncyCastle：
-        Crypto/Sm2Curve.cs   SM2P256V1 曲线参数与点运算（GB/T 32918.1）
-        Crypto/Sm2Core.cs    SM2 签名验签与加解密（GB/T 32918.2 / 32918.4）
-        Crypto/Asn1Der.cs    DER 编解码与 PKCS#8/SPKI 解析
-        Crypto/SM3.cs        SM3 自有实现（GB/T 32905）
-      一致性由 NTest/SM2InteropTests.cs 以 BouncyCastle 为参照实现做双向互操作校验。
-    -->
-
     <ItemGroup>
-      <EmbeddedResource Remove="Handler\**" />
+        <None Include="skills\**\*" Pack="true" PackagePath="skills/wlniao-xcore/" />
     </ItemGroup>
 </Project>

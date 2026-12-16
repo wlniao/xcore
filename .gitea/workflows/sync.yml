@@ -1,0 +1,68 @@
+name: Sync main to remote
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: https://gitee.com/wln-docker/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push to remote
+        env:
+          HOST_KEY: ${{ vars.SYNC_HOST_KEY || 'SYNC_HOST' }}
+          USER_KEY: ${{ vars.SYNC_USER_KEY || 'SYNC_USER' }}
+          TOKEN_KEY: ${{ vars.SYNC_TOKEN_KEY || 'SYNC_TOKEN' }}
+
+          SYNC_HOST: ${{ vars[vars.SYNC_HOST_KEY || 'SYNC_HOST'] }}
+          SYNC_USER: ${{ secrets[vars.SYNC_USER_KEY || 'SYNC_USER'] }}
+          SYNC_TOKEN: ${{ secrets[vars.SYNC_TOKEN_KEY || 'SYNC_TOKEN'] }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${GITHUB_REPOSITORY:-}" ]; then
+            echo "::error::GITHUB_REPOSITORY 未设置，无法拼接目标仓库"
+            exit 1
+          fi
+          if [ -z "${SYNC_HOST:-}" ]; then
+            echo "::error::请在仓库变量中配置 ${HOST_KEY}（目标主机）"
+            exit 1
+          fi
+          if [ -z "${SYNC_USER:-}" ]; then
+            echo "::error::请在仓库变量中配置 ${USER_KEY}（同步用户）"
+            exit 1
+          fi
+          if [ -z "${SYNC_TOKEN:-}" ]; then
+            echo "::error::请在仓库密钥中配置 ${TOKEN_KEY}（写权限令牌）"
+            exit 1
+          fi
+
+          urlencode() {
+            printf '%s' "$1" | sed \
+              -e 's/%/%25/g' \
+              -e 's/:/%3A/g' \
+              -e 's#/#%2F#g' \
+              -e 's/@/%40/g' \
+              -e 's/?/%3F/g' \
+              -e 's/#/%23/g' \
+              -e 's/ /%20/g'
+          }
+
+          owner=${GITHUB_REPOSITORY%%/*}
+          repo=${GITHUB_REPOSITORY##*/}
+          target="https://${SYNC_HOST}/${owner}/${repo}.git"
+
+          echo "::add-mask::$SYNC_TOKEN"
+          TOKEN=$(urlencode "$SYNC_TOKEN")
+          echo "::add-mask::$TOKEN"
+
+          auth_url="https://${SYNC_USER}:${TOKEN}@${SYNC_HOST}/${owner}/${repo}.git"
+          echo "Syncing main to ${target}"
+          git push --quiet --force "$auth_url" "refs/heads/main:refs/heads/main"

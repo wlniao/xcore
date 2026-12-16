@@ -109,12 +109,17 @@ namespace Wlniao.Net
             // 证书策略统一走框架的 Wlniao.XCore.ServerCertificateCustomValidation：
             // 其内部的 XCore.AcceptAnyServerCertificate 放行开关（默认 false，按标准链校验；
             // 需放行全部服务端证书时显式设为 true 或配置 WLN_ACCEPT_ANY_CERT=true）既覆盖本处，
+            // 也覆盖 XApi / LokiLoger 等所有复用 ServerCertificateCustomValidationCallback 的调用方，
             // 避免出现「某个 HttpClient 放行、另一个不放行」的割裂。
             // SslOptions 的回调是旧式委托（object + X509Certificate），XCore 的策略方法签名是
             // (HttpRequestMessage, X509Certificate2, X509Chain, SslPolicyErrors)，两者不兼容，这里做适配。
             handler.SslOptions.RemoteCertificateValidationCallback = Wlniao.XCore.ValidateServerCertificate;
 
-            return new HttpClient(handler);
+            return new HttpClient(handler)
+            {
+                // 框架默认整体超时；特殊慢接口可在调用方使用 CTS/传入专用实例覆盖
+                Timeout = TimeSpan.FromSeconds(30)
+            };
         }
 
         /// <summary>

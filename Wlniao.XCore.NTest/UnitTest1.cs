@@ -7,18 +7,11 @@ namespace Wlniao.XCore.NTest
         [SetUp]
         public void Setup()
         {
-            // Wlniao.Config.SetConfigs("WLN_LOG_TYPE", "loki");
-            // Wlniao.Config.SetConfigs("WLN_LOG_SERVER", "http://192.168.31.230:3100");
         }
 
         [Test]
         public void TestOrg()
         {
-            // var requestData = new Dictionary<string, object>();
-            // var requestJson = Wlniao.Json.Serialize(requestData, (System.Text.Json.Serialization.Metadata.JsonTypeInfo<Dictionary<string, object>>)NTestJsonContext.Default.GetTypeInfo(typeof(Dictionary<string, object>))!);
-            // Wlniao.XServer.XApi.Request<string>("utest", "https://xcr.xiechaoyi.com/invoke", "0000000000000000",
-            //     requestJson,
-            //     (System.Text.Json.Serialization.Metadata.JsonTypeInfo<string>)NTestJsonContext.Default.GetTypeInfo(typeof(string))!);
 
             Wlniao.Config.SetConfigs("WLN_LOG_ORGID", "2");
             Wlniao.Log.Loger.Debug(StringUtil.CreateRndStrE(50));
@@ -40,7 +33,6 @@ namespace Wlniao.XCore.NTest
             var ecb = "BB528C338D6E23686397C35E2B5B4EC0BD5DF75A39F0E8AAD05626BD185019C5";
             var cbc = "BB528C338D6E23686397C35E2B5B4EC07149C2740F614ECC6CAD1469CC41518C";
 
-            //var keys = System.Convert.FromHexString("0123456789abcdeffedcba9876543210");
             var keys = System.Text.Encoding.ASCII.GetBytes("1qabgw9qd2aoqevl");
             var ecbenc = sm4.EncryptECB(System.Text.Encoding.ASCII.GetBytes(txt), keys, true);
             var ecbdec = sm4.DecryptECB(System.Convert.FromHexString(ecb), keys, true);

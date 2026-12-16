@@ -1,4 +1,4 @@
-﻿/*==============================================================================
+/*==============================================================================
     文件名称：Redis.cs
     适用环境：CoreCLR 5.0,.NET Framework 2.0/4.0/5.0
     功能描述：Redis驱动类
@@ -21,8 +21,10 @@
 ===============================================================================*/
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Text.Json.Serialization.Metadata;
 
 namespace Wlniao.Caching
@@ -32,7 +34,39 @@ namespace Wlniao.Caching
     /// </summary>
     public static class InMemory
     {
-        private static readonly ConcurrentDictionary<string, CacheData> Cache = new();
+        /// <summary>
+        /// 内部缓存条目：Value/Expire 只读，读路径仅用 Interlocked 更新 LRU 时间戳。
+        /// 不复用公开的可变 CacheData，避免 AddOrUpdate 回调里改写共享实例造成数据竞争。
+        /// </summary>
+        private sealed class MemoryCacheEntry
+        {
+            public readonly string Value;
+            public readonly DateTime Expire;
+            private long _lastAccessTicks;
+            public long LastAccessTicks => Interlocked.Read(ref _lastAccessTicks);
+
+            public MemoryCacheEntry(string value, DateTime expire, DateTime lastAccess)
+            {
+                Value = value;
+                Expire = expire;
+                Interlocked.Exchange(ref _lastAccessTicks, lastAccess.Ticks);
+            }
+
+            public void Touch(DateTime now) => Interlocked.Exchange(ref _lastAccessTicks, now.Ticks);
+        }
+
+        private static readonly ConcurrentDictionary<string, MemoryCacheEntry> Cache = new();
+        private static int setOps;
+        private static readonly object cleanupLock = new();
+
+        /// <summary>
+        /// 仅当条目仍是读到的那个实例时才删除，避免过期清理误删已被 Set 覆盖的新值
+        /// </summary>
+        private static bool TryRemoveIfSame(string key, MemoryCacheEntry entry)
+        {
+            return ((ICollection<KeyValuePair<string, MemoryCacheEntry>>)Cache)
+                .Remove(new KeyValuePair<string, MemoryCacheEntry>(key, entry));
+        }
 
 
         /// <summary>
@@ -43,16 +77,14 @@ namespace Wlniao.Caching
         /// <param name="expireSeconds"></param>
         public static bool Set(string key, string value, int expireSeconds = 86400)
         {
-            var expire = DateTime.Now.AddSeconds(expireSeconds);
-            Cache.AddOrUpdate(key, new CacheData { Expire = expire, Value = value ?? ""}, (k, old) => {
-                old.Value = value ?? "";
-                old.Expire = expire;
-                return old;
-            });
+            var now = DateTime.UtcNow;
+            var expire = now.AddSeconds(expireSeconds);
+            Cache.AddOrUpdate(key, new MemoryCacheEntry(value ?? "", expire, now), (k, old) => new MemoryCacheEntry(value ?? "", expire, now));
 
-            // 每100次设置操作清理一次，或者缓存大小超过8000时清理
-            if (Cache.Count % 100 == 0 || Cache.Count > 8000)
+            // 每 100 次 Set 触发一次抽样清理（ConcurrentDictionary.Count 为 O(n)，不能在热路径上判断）
+            if (System.Threading.Interlocked.Increment(ref setOps) >= 100)
             {
+                System.Threading.Interlocked.Exchange(ref setOps, 0);
                 CleanupExpiredAndLimitSize();
             }
             return true;
@@ -70,17 +102,15 @@ namespace Wlniao.Caching
         /// <returns></returns>
         public static bool Set<T>(string key, T obj, JsonTypeInfo<T> typeInfo, int expireSeconds = 86400)
         {
-            var expire = DateTime.Now.AddSeconds(expireSeconds);
+            var now = DateTime.UtcNow;
+            var expire = now.AddSeconds(expireSeconds);
             var value = JsonSerializer.Serialize(obj, typeInfo);
-            Cache.AddOrUpdate(key, new CacheData { Expire = expire, Value = value}, (k, old) => {
-                old.Value = value;
-                old.Expire = expire;
-                return old;
-            });
+            Cache.AddOrUpdate(key, new MemoryCacheEntry(value, expire, now), (k, old) => new MemoryCacheEntry(value, expire, now));
 
-            // 每100次设置操作清理一次，或者缓存大小超过8000时清理
-            if (Cache.Count % 100 == 0 || Cache.Count > 8000)
+            // 每 100 次 Set 触发一次抽样清理（ConcurrentDictionary.Count 为 O(n)，不能在热路径上判断）
+            if (System.Threading.Interlocked.Increment(ref setOps) >= 100)
             {
+                System.Threading.Interlocked.Exchange(ref setOps, 0);
                 CleanupExpiredAndLimitSize();
             }
             return true;
@@ -110,7 +140,15 @@ namespace Wlniao.Caching
             else if (keys.EndsWith('*'))
             {
                 var tmp = keys.TrimEnd('*');
-                return (from key in Cache.Keys where key.StartsWith(tmp) select Cache.TryRemove(key, out _)).FirstOrDefault();
+                var removed = 0;
+                foreach (var key in Cache.Keys)
+                {
+                    if (key.StartsWith(tmp) && Cache.TryRemove(key, out _))
+                    {
+                        removed++;
+                    }
+                }
+                return removed > 0;
             }
             else
             {
@@ -124,15 +162,15 @@ namespace Wlniao.Caching
         /// <param name="key"></param>
         public static bool Exists(string key)
         {
-            if (!Cache.ContainsKey(key)) return false;
-            if (Cache[key].Expire > DateTime.Now)
+            if (!Cache.TryGetValue(key, out var val))
+            {
+                return false;
+            }
+            if (val.Expire > DateTime.UtcNow)
             {
                 return true;
             }
-            else
-            {
-                Del(key);
-            }
+            TryRemoveIfSame(key, val);
             return false;
         }
 
@@ -144,13 +182,14 @@ namespace Wlniao.Caching
         {
             if(Cache.TryGetValue(key, out var val))
             {
-                if (val.Expire > DateTime.Now)
+                if (val.Expire > DateTime.UtcNow)
                 {
+                    val.Touch(DateTime.UtcNow);
                     return val.Value ?? "";
                 }
                 else
                 {
-                    Del(key);
+                    TryRemoveIfSame(key, val);
                 }
             }
             return "";
@@ -164,13 +203,14 @@ namespace Wlniao.Caching
         {
             if(Cache.TryGetValue(key, out var val))
             {
-                if (val.Expire > DateTime.Now)
+                if (val.Expire > DateTime.UtcNow)
                 {
+                    val.Touch(DateTime.UtcNow);
                     return val.Value;
                 }
                 else
                 {
-                    Del(key);
+                    TryRemoveIfSame(key, val);
                 }
             }
             return null;
@@ -188,13 +228,14 @@ namespace Wlniao.Caching
         {
             if(Cache.TryGetValue(key, out var val))
             {
-                if (val.Expire > DateTime.Now)
+                if (val.Expire > DateTime.UtcNow)
                 {
+                    val.Touch(DateTime.UtcNow);
                     return JsonSerializer.Deserialize(val.Value, typeInfo);
                 }
                 else
                 {
-                    Del(key);
+                    TryRemoveIfSame(key, val);
                 }
             }
             return default(T);
@@ -205,10 +246,10 @@ namespace Wlniao.Caching
         /// </summary>
         public static void CleanupExpired()
         {
-            var expiredKeys = Cache.Where(x => x.Value.Expire <= DateTime.Now).Select(x => x.Key).ToList();
-            foreach(var key in expiredKeys)
+            var now = DateTime.UtcNow;
+            foreach (var item in Cache.Where(x => x.Value.Expire <= now))
             {
-                Del(key);
+                TryRemoveIfSame(item.Key, item.Value);
             }
         }
         
@@ -218,21 +259,36 @@ namespace Wlniao.Caching
         /// <param name="maxCacheSize">最大缓存项数，默认10000</param>
         public static void CleanupExpiredAndLimitSize(int maxCacheSize = 10000)
         {
-            // 先清理过期项
-            CleanupExpired();
-            
-            // 如果缓存仍然过大，删除最久未使用的项
-            if (Cache.Count > maxCacheSize)
+            // 避免并发清理叠加放大
+            if (!System.Threading.Monitor.TryEnter(cleanupLock))
             {
-                var sortedKeys = Cache.OrderBy(x => x.Value.Expire) // 按过期时间排序，最早过期的在前
-                                  .Take(Cache.Count - maxCacheSize) // 取出超出数量的部分
-                                  .Select(x => x.Key)
-                                  .ToList();
-                
-                foreach(var key in sortedKeys)
+                return;
+            }
+            try
+            {
+                CleanupExpired();
+
+                // 超限时按最近访问时间做近似 LRU 淘汰；仅在清理路径执行
+                var count = Cache.Count;
+                if (count > maxCacheSize)
                 {
-                    Del(key);
+                    var excess = count - maxCacheSize;
+                    foreach (var item in Cache.OrderBy(x => x.Value.LastAccessTicks))
+                    {
+                        if (excess <= 0)
+                        {
+                            break;
+                        }
+                        if (TryRemoveIfSame(item.Key, item.Value))
+                        {
+                            excess--;
+                        }
+                    }
                 }
+            }
+            finally
+            {
+                System.Threading.Monitor.Exit(cleanupLock);
             }
         }
         
@@ -242,7 +298,7 @@ namespace Wlniao.Caching
         /// <returns>返回缓存总数和过期项数</returns>
         public static (int totalCount, int expiredCount) GetCacheStats()
         {
-            var expiredCount = Cache.Count(x => x.Value.Expire <= DateTime.Now);
+            var expiredCount = Cache.Count(x => x.Value.Expire <= DateTime.UtcNow);
             return (Cache.Count, expiredCount);
         }
     }

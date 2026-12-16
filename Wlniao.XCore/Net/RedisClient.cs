@@ -24,14 +24,67 @@ using System.Collections.Generic;
 using System.Text;
 using System.Net;
 using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
+using Wlniao.Log;
 using Wlniao.Runtime;
 
 namespace Wlniao.Net
 {
     /// <summary>
+    /// Redis 错误日志节流：同一类失败在一个窗口内只输出一次，窗口内被抑制的条数在下次输出时附带。
+    /// </summary>
+    internal static class RedisErrorLog
+    {
+        private sealed class State
+        {
+            public long LastTicks;
+            public int Suppressed;
+        }
+
+        private static readonly Dictionary<string, State> States = new Dictionary<string, State>(StringComparer.Ordinal);
+        private static readonly object Sync = new object();
+
+        /// <summary>
+        /// 按类别（key）输出节流后的错误日志。
+        /// </summary>
+        /// <param name="key">日志类别，如 Caching.Redis.Get / RedisClient.Connect</param>
+        /// <param name="message">完整日志内容</param>
+        /// <param name="level">日志级别</param>
+        internal static void Topic(string key, string message, LogLevel level = LogLevel.Error)
+        {
+            var seconds = 180;
+            if (int.TryParse(Config.GetConfigs("WLN_REDIS_ERROR_LOG_INTERVAL"), out var configured) && configured > 0)
+            {
+                seconds = configured;
+            }
+            var intervalTicks = TimeSpan.FromSeconds(seconds).Ticks;
+            var now = DateTime.UtcNow.Ticks;
+            int suppressed;
+            lock (Sync)
+            {
+                if (!States.TryGetValue(key, out var state))
+                {
+                    state = new State();
+                    States.Add(key, state);
+                }
+                if (state.LastTicks > 0 && now - state.LastTicks < intervalTicks)
+                {
+                    state.Suppressed++;
+                    return;
+                }
+                state.LastTicks = now;
+                suppressed = state.Suppressed;
+                state.Suppressed = 0;
+            }
+            Loger.Topic("xcore", suppressed > 0 ? $"{message} (suppressed {suppressed} similar messages)" : message, level);
+        }
+    }
+
+    /// <summary>
     /// Redis客户端
     /// </summary>
-    public class RedisClient
+    public class RedisClient : IDisposable
     {
         /// <summary>
         /// 当前选中的数据库
@@ -54,7 +107,7 @@ namespace Wlniao.Net
         /// <summary>
         /// Socket 是否正在使用 Nagle 算法。
         /// </summary>
-        public bool NoDelaySocket { get; set; } = false;
+        public bool NoDelaySocket { get; set; } = true;
         
         /// <summary>
         /// 
@@ -71,6 +124,14 @@ namespace Wlniao.Net
         private const int MaxConnections = 30; // 最大连接数限制
         
         private const int ConnectionTimeoutSeconds = 120; // 2分钟超时
+
+        // 单条 Redis 命令的发送/接收超时
+        private const int SocketTimeoutSeconds = 5;
+
+        /// <summary>
+        /// 建立 TCP 连接的超时（秒）。独立于池满等待与收发超时；Send/ReceiveTimeout 不约束 Connect。
+        /// </summary>
+        public const int ConnectTimeoutSeconds = 3;
         
         // 获取连接的最大等待时间（秒）
         private const int GetConnectionMaxWaitSeconds = 5;
@@ -208,7 +269,8 @@ namespace Wlniao.Net
                 {
                     return ResToBool(SetByPipeline(socket, byteKey, value, expire));
                 }
-                return ResToBool(SendCommand(socket, RedisCommand.Set, byteKey, value));
+                // expire<=0 与 InMemory/FileCache 对齐：立即过期（EXPIRE 0 会删键，写完读不到）
+                return ResToBool(SetByPipeline(socket, byteKey, value, 0));
             }
             catch
             {
@@ -346,7 +408,7 @@ namespace Wlniao.Net
         #region 通讯处理方法
         private void CleanupInvalidSockets()
         {
-            var socketsToRemove = _socketList.Where(s => s.Catch || !s.Connected || (DateTime.Now.Ticks - s.LastUse) > TimeSpan.FromSeconds(ConnectionTimeoutSeconds).Ticks).ToList();
+            var socketsToRemove = _socketList.Where(s => s.Catch || !s.Connected || (DateTime.UtcNow.Ticks - s.LastUse) > TimeSpan.FromSeconds(ConnectionTimeoutSeconds).Ticks).ToList();
             foreach (var socket in socketsToRemove)
             {
                 try
@@ -384,7 +446,7 @@ namespace Wlniao.Net
                         if (!s.Using && s.Connected && !s.Catch)
                         {
                             s.Using = true;
-                            s.LastUse = DateTime.Now.Ticks;
+                            s.LastUse = DateTime.UtcNow.Ticks;
                             socket = s;
                             break;
                         }
@@ -435,119 +497,120 @@ namespace Wlniao.Net
         private WlnSocket CreateNewConnection()
         {
             // 检查是否达到最大连接数限制
-            var startTime = DateTime.Now;
+            var startTime = DateTime.UtcNow;
             while (true)
             {
                 lock (_lock)
                 {
+                    CleanupInvalidSockets();
                     if (_socketList.Count < MaxConnections)
                     {
                         break;
                     }
-                    
+
                     // 检查是否有可用连接
                     foreach (var s in _socketList.OrderBy(a => a.LastUse))
                     {
                         if (!s.Using && s.Connected && !s.Catch)
                         {
                             s.Using = true;
-                            s.LastUse = DateTime.Now.Ticks;
+                            s.LastUse = DateTime.UtcNow.Ticks;
                             return s;
                         }
                     }
                 }
-                
+
                 // 检查是否超时
-                if ((DateTime.Now - startTime).TotalSeconds > GetConnectionMaxWaitSeconds)
+                if ((DateTime.UtcNow - startTime).TotalSeconds > GetConnectionMaxWaitSeconds)
                 {
                     throw new XCoreException($"Redis: 获取连接超时，等待时间超过 {GetConnectionMaxWaitSeconds} 秒，当前连接数: {_socketList.Count}, 最大连接数: {MaxConnections}", 500);
                 }
-                
+
                 // 等待后重试
                 System.Threading.Thread.Sleep(WaitRetryIntervalMs);
             }
-            
-            // 在锁外创建新连接（避免在锁内执行网络IO）
+
+            // 在锁外创建并复用同一个 socket 对象（避免在锁内执行网络IO）
             var connMsg = "Redis connection configuration error: not config server";
-            var newsocket = new WlnSocket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-            newsocket.Using = true;
-            newsocket.LastUse = DateTime.Now.Ticks;
-            newsocket.NoDelay = NoDelaySocket;
-            
-            try
+
+            foreach (var endPoint in EndPointList)
             {
-                foreach (var endPoint in EndPointList)
+                var newsocket = new WlnSocket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)
                 {
-                    newsocket.Connect(endPoint);
-                    if (newsocket.Connected)
-                    {
-                        break;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                connMsg = "Redis connection configuration error: " + ex.Message;
-                Log.Loger.Error(connMsg);
-            }
-            
-            if (!newsocket.Connected)
-            {
-                // 确保连接失败时释放资源
+                    Using = true,
+                    LastUse = DateTime.UtcNow.Ticks,
+                    NoDelay = NoDelaySocket,
+                    SendTimeout = SocketTimeoutSeconds * 1000,
+                    ReceiveTimeout = SocketTimeoutSeconds * 1000
+                };
                 try
                 {
+                    // 不使用带 CancellationToken 的 ConnectAsync 重载：.NET 10 之前，取消与连接完成竞态时
+                    // 它可能“成功返回但 socket 未连接”（dotnet/runtime#75889），会把可达的 Redis 误判为
+                    // connect failed。超时改由独立计时任务 + 关闭 socket 实现，SendTimeout/ReceiveTimeout
+                    // 只约束收发，无法约束 Connect。
+                    var connectTask = newsocket.ConnectAsync(endPoint);
+                    using (var cts = new CancellationTokenSource())
+                    {
+                        var timeoutTask = Task.Delay(TimeSpan.FromSeconds(ConnectTimeoutSeconds), cts.Token);
+                        if (Task.WhenAny(connectTask, timeoutTask).GetAwaiter().GetResult() != connectTask)
+                        {
+                            // 关闭 socket 让未完成的 ConnectAsync 立即失败；观察异常避免 UnobservedTaskException
+                            _ = connectTask.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                            newsocket.Dispose();
+                            throw new XCoreException($"Redis: 连接 {endPoint} 超时（{ConnectTimeoutSeconds} 秒）", 500);
+                        }
+                        cts.Cancel();
+                    }
+                    // connectTask 已完成，真实 socket 异常在这里抛出
+                    connectTask.GetAwaiter().GetResult();
+                    if (!newsocket.Connected)
+                    {
+                        newsocket.Close();
+                        newsocket.Dispose();
+                        connMsg = "Redis connection configuration error: connect failed";
+                        continue;
+                    }
+
+                    // 认证和数据库选择
+                    if (!string.IsNullOrEmpty(Password))
+                    {
+                        if (string.IsNullOrEmpty(Username))
+                        {
+                            Username = "default";
+                        }
+                        if (!ResToBool(SendCommand(newsocket, RedisCommand.Auth, Encoding.GetBytes(Username), Encoding.GetBytes(Password))))
+                        {
+                            throw new XCoreException("Redis: client password is error!", 500);
+                        }
+                    }
+
+                    if (SelectDb > 0)
+                    {
+                        if (!ResToBool(SendCommand(newsocket, RedisCommand.Select, Encoding.GetBytes(SelectDb.ToString()))))
+                        {
+                            throw new XCoreException("Redis: client database select error!", 500);
+                        }
+                    }
+
+                    // 重置使用标记，因为SendCommand会将其设置为false
+                    newsocket.Using = true;
+                    newsocket.LastUse = DateTime.UtcNow.Ticks;
+                    return newsocket;
+                }
+                catch (Exception ex)
+                {
+                    RedisErrorLog.Topic("RedisClient.Connect", $"Redis connect {endPoint} failed: {ex.Message}");
+                    newsocket.Catch = true;
                     newsocket.Close();
                     newsocket.Dispose();
+                    throw;
                 }
-                catch { /* 忽略清理异常 */ }
-                throw new XCoreException(connMsg, 500);
             }
-            
-            // 认证和数据库选择
-            try
-            {
-                if (!string.IsNullOrEmpty(Password))
-                {
-                    if (string.IsNullOrEmpty(Username))
-                    {
-                        Username = "default";
-                    }
-                    if (!ResToBool(SendCommand(newsocket, RedisCommand.Auth, Encoding.GetBytes(Username), Encoding.GetBytes(Password))))
-                    {
-                        throw new XCoreException("Redis: client password is error!", 500);
-                    }
-                }
-                
-                if (SelectDb > 0)
-                {
-                    if (!ResToBool(SendCommand(newsocket, RedisCommand.Select, Encoding.GetBytes(SelectDb.ToString()))))
-                    {
-                        throw new XCoreException("Redis: client database select error!", 500);
-                    }
-                }
-                
-                // 重置使用标记，因为SendCommand会将其设置为false
-                newsocket.Using = true;
-                newsocket.LastUse = DateTime.Now.Ticks;
-                
-                return newsocket;
-            }
-            catch
-            {
-                // 确保认证或数据库选择失败时释放资源
-                try
-                {
-                    if (newsocket.Connected)
-                    {
-                        newsocket.Shutdown(SocketShutdown.Both);
-                    }
-                    newsocket.Close();
-                    newsocket.Dispose();
-                }
-                catch { /* 忽略清理异常 */ }
-                throw;
-            }
+
+            throw new XCoreException(connMsg, 500);
         }
+
         
         /// <summary>
         /// 释放连接回连接池
@@ -570,7 +633,7 @@ namespace Wlniao.Net
                     
                     // 释放连接
                     socket.Using = false;
-                    socket.LastUse = DateTime.Now.Ticks;
+                    socket.LastUse = DateTime.UtcNow.Ticks;
                 }
             }
             catch { /* 忽略锁异常 */ }
@@ -686,16 +749,114 @@ namespace Wlniao.Net
             {
                 var rev = new byte[4086];
                 var count = socket.Receive(rev, rev.Length, SocketFlags.None);
-                if (count > 0)
+                if (count <= 0)
                 {
-                    buffer.AddRange(rev.Take(count));
+                    break;
                 }
-                if (count < rev.Length)
+                buffer.AddRange(rev.Take(count));
+                var bytes = buffer.ToArray();
+                if (TryReadRespItem(bytes, 0, bytes.Length, out _) && buffer.Count >= 2)
                 {
                     break;
                 }
             }
             return buffer.ToArray();
+        }
+
+        /// <summary>
+        /// 判断 Redis RESP 响应是否已完整接收（支持 Simple/Error/Integer/Bulk/Array）
+        /// </summary>
+        private static bool TryReadRespItem(byte[] data, int offset, int length, out int consumed)
+        {
+            consumed = 0;
+            if (offset >= length)
+            {
+                return false;
+            }
+            var type = (char)data[offset];
+            if (type == '+' || type == '-' || type == ':')
+            {
+                for (var i = offset; i < length; i++)
+                {
+                    if (data[i] == '\n')
+                    {
+                        consumed = i - offset + 1;
+                        return true;
+                    }
+                }
+                return false;
+            }
+            if (type == '$')
+            {
+                var lineEnd = -1;
+                for (var i = offset; i < length; i++)
+                {
+                    if (data[i] == '\n')
+                    {
+                        lineEnd = i;
+                        break;
+                    }
+                }
+                if (lineEnd < 0 || !int.TryParse(System.Text.Encoding.ASCII.GetString(data, offset + 1, lineEnd - offset - 2), out var bulkLength))
+                {
+                    return false;
+                }
+                if (bulkLength < 0)
+                {
+                    // RESP null bulk：$-1\r\n，只有头行，没有数据体
+                    consumed = lineEnd - offset + 1;
+                    return true;
+                }
+                var end = lineEnd + 1 + bulkLength + 2;
+                if (end > length)
+                {
+                    return false;
+                }
+                consumed = end - offset;
+                return true;
+            }
+            if (type == '*')
+            {
+                var lineEnd = -1;
+                for (var i = offset; i < length; i++)
+                {
+                    if (data[i] == '\n')
+                    {
+                        lineEnd = i;
+                        break;
+                    }
+                }
+                if (lineEnd < 0 || !int.TryParse(System.Text.Encoding.ASCII.GetString(data, offset + 1, lineEnd - offset - 2), out var count))
+                {
+                    return false;
+                }
+                if (count <= 0)
+                {
+                    consumed = lineEnd - offset + 1;
+                    return true;
+                }
+                var pos = lineEnd + 1;
+                for (var i = 0; i < count; i++)
+                {
+                    if (!TryReadRespItem(data, pos, length, out var itemLength))
+                    {
+                        return false;
+                    }
+                    pos += itemLength;
+                }
+                consumed = pos - offset;
+                return true;
+            }
+            // 未知协议前缀按行结束处理，避免异常响应导致接收循环卡死
+            for (var i = offset; i < length; i++)
+            {
+                if (data[i] == '\n')
+                {
+                    consumed = i - offset + 1;
+                    return true;
+                }
+            }
+            return false;
         }
         #endregion
 
@@ -739,6 +900,12 @@ namespace Wlniao.Net
             {
                 temp = Encoding.GetString(res);
                 throw new XCoreException("Redis: " + temp.Substring(1, temp.LastIndexOf('\r')), 500);
+            }
+            else if (temp[0] == ':')
+            {
+                // DEL / EXISTS / EXPIRE 等命令返回整数回复（:0\r\n / :1\r\n）
+                var end = temp.IndexOf('\r');
+                return end > 1 && long.TryParse(temp.Substring(1, end - 1), out var value) && value > 0;
             }
             else
             {

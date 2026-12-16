@@ -104,24 +104,35 @@ namespace Wlniao.Caching
         {
             get
             {
+                // 双检锁：并发首次访问只创建一个客户端，避免连接池泄漏
                 if (_instance != null)
                 {
                     return _instance;
                 }
-                try
+                lock (_lock)
                 {
-                    _instance = UseConnStr(ConnStr);
+                    if (_instance != null)
+                    {
+                        return _instance;
+                    }
+                    try
+                    {
+                        _instance = UseConnStr(ConnStr);
+                    }
+                    catch (Exception ex)
+                    {
+                        throw new Wlniao.Runtime.XCoreException("Redis connection configuration error: " + ex.Message);
+                    }
+                    return _instance;
                 }
-                catch (Exception ex)
-                {
-                    throw new Exception("Redis connection configuration error: " + ex.Message);
-                }
-                return _instance;
             }
             set
             {
-                _instance = value;
-                _canuse = value == null || value.EndPointList.Count == 0 ? -1 : 1;
+                lock (_lock)
+                {
+                    _instance = value;
+                    _canuse = value == null || value.EndPointList.Count == 0 ? -1 : 1;
+                }
             }
         }
         /// <summary>
@@ -164,20 +175,33 @@ namespace Wlniao.Caching
             return instance;
         }
         /// <summary>
-        /// 
+        /// 获取缓存值
         /// </summary>
         /// <param name="key"></param>
-        /// <param name="usePool"></param>
+        /// <param name="usePool">默认 true，复用共享连接池；需要独立短连接时显式传 false</param>
         /// <returns></returns>
-        public static string Get(string key, bool usePool = false)
+        public static string Get(string key, bool usePool = true)
         {
             try
             {
-                return usePool ? Instance.Get(key) : UseConnStr(ConnStr).Get(key);
+                if (usePool)
+                {
+                    return Instance.Get(key);
+                }
+                // 独立短连接：用完即释放，避免 socket 随 GC 泄漏
+                var temp = UseConnStr(ConnStr);
+                try
+                {
+                    return temp.Get(key);
+                }
+                finally
+                {
+                    temp?.Dispose();
+                }
             }
             catch (Exception e)
             {
-                Loger.Topic("xcore", "Caching.Redis.Get => " + e.Message, Log.LogLevel.Error);
+                RedisErrorLog.Topic("Caching.Redis.Get", "Caching.Redis.Get => " + e.Message);
             }
             return "";
         }
@@ -209,11 +233,11 @@ namespace Wlniao.Caching
             }
             catch (XCoreException e)
             {
-                Loger.Topic("xcore", e.Message, Log.LogLevel.Error);
+                RedisErrorLog.Topic("Caching.Redis.Set", e.Message);
             }
             catch (Exception e)
             {
-                Loger.Topic("xcore", "Caching.Redis.Set => " + e.Message, Log.LogLevel.Error);
+                RedisErrorLog.Topic("Caching.Redis.Set", "Caching.Redis.Set => " + e.Message);
             }
             return false;
         }
@@ -254,11 +278,11 @@ namespace Wlniao.Caching
             }
             catch (XCoreException e)
             {
-                Loger.Topic("xcore", e.Message, Log.LogLevel.Error);
+                RedisErrorLog.Topic("Caching.Redis.KeyDelete", e.Message);
             }
             catch (Exception e)
             {
-                Loger.Topic("xcore", "Caching.Redis.KeyDelete => " + e.Message, Log.LogLevel.Error);
+                RedisErrorLog.Topic("Caching.Redis.KeyDelete", "Caching.Redis.KeyDelete => " + e.Message);
             }
             return false;
         }
@@ -275,11 +299,11 @@ namespace Wlniao.Caching
             }
             catch (XCoreException e)
             {
-                Loger.Topic("xcore", e.Message, Log.LogLevel.Error);
+                RedisErrorLog.Topic("Caching.Redis.KeyExists", e.Message);
             }
             catch (Exception e)
             {
-                Loger.Topic("xcore", "Caching.Redis.KeyExists => " + e.Message, Log.LogLevel.Error);
+                RedisErrorLog.Topic("Caching.Redis.KeyExists", "Caching.Redis.KeyExists => " + e.Message);
             }
             return false;
 

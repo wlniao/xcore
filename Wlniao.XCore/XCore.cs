@@ -1,4 +1,4 @@
-﻿/*==============================================================================
+/*==============================================================================
     文件名称：XCore.cs
     适用环境：CoreCLR 5.0,.NET Framework 2.0/4.0/5.0
     功能描述：XCore内部运行信息及状态
@@ -27,6 +27,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.Unicode;
 using System.Text.Encodings.Web;
+using System.Threading;
 using Wlniao.Log;
 
 namespace Wlniao
@@ -37,7 +38,8 @@ namespace Wlniao
     public class XCore
     {
         /// <summary>
-        /// 单线程锁
+        /// 通用兼容锁（公开 API，保留以免破坏既有调用方）。
+        /// 框架内部各组件已改用各自的私有锁，不应再用本字段串联不同组件。
         /// </summary>
         public static object Lock = new();
         /// <summary>
@@ -245,16 +247,16 @@ namespace Wlniao
         }
 
         /// <summary>
-        /// 进程内首次命中“全部放行”时输出一次告警，便于发现无人知晓的全局 TLS 放行
+        /// 进程内首次命中“全部放行”时输出一次调试信息，便于发现无人知晓的全局 TLS 放行
         /// </summary>
         private static void WarnAcceptAnyServerCertificateOnce()
         {
-            // Exchange 先置位再写日志：即便日志链路本身要走 HTTPS（如 LokiLoger）也不会递归重复告警
+            // Exchange 先置位再写日志：即便日志链路本身要走 HTTPS（如 LokiLoger）也不会递归重复输出
             if (System.Threading.Interlocked.Exchange(ref _acceptAnyServerCertificateWarned, 1) == 0)
             {
                 try
                 {
-                    Loger.Warn("TLS 证书校验当前处于“全部放行”状态（XCore.AcceptAnyServerCertificate=true）："
+                    Loger.Debug("TLS 证书校验当前处于“全部放行”状态（XCore.AcceptAnyServerCertificate=true）："
                         + "任意服务端证书都会被接受，存在中间人攻击风险。"
                         + "如需收紧请设置 XCore.AcceptAnyServerCertificate=false，"
                         + "或配置 " + AcceptAnyServerCertificateKey + "=false。");
@@ -266,14 +268,38 @@ namespace Wlniao
             }
         }
         
+        private static JsonSerializerOptions _jsonSerializerOptions = CreateJsonSerializerOptions();
+
         /// <summary>
-        /// 基础的JSON序列化选项
+        /// 基础的JSON序列化选项（只读快照；需要变更请调用 SetJsonSerializerOptions 整体替换）
         /// </summary>
-        public static JsonSerializerOptions JsonSerializerOptions = new ()
+        public static JsonSerializerOptions JsonSerializerOptions => Volatile.Read(ref _jsonSerializerOptions);
+
+        /// <summary>
+        /// 创建一套与框架默认行为一致的 JSON 选项（中文不转义、object 反序列化为 JsonNode）
+        /// </summary>
+        public static JsonSerializerOptions CreateJsonSerializerOptions() => new()
         {
-            Encoder = JavaScriptEncoder.Create(UnicodeRanges.All), //Json序列化的时候对中文进行处理
+            Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
             UnknownTypeHandling = System.Text.Json.Serialization.JsonUnknownTypeHandling.JsonNode
         };
+
+        /// <summary>
+        /// 整体替换全局 JSON 选项。JsonSerializerOptions 一旦被使用即冻结，无法原地修改，
+        /// 因此通过工厂新建实例；同时刷新 Json 的降级 resolver 缓存，避免运行期替换后仍用旧快照。
+        /// </summary>
+        public static JsonSerializerOptions SetJsonSerializerOptions(Func<JsonSerializerOptions> factory)
+        {
+            var options = factory?.Invoke() ?? CreateJsonSerializerOptions();
+            Volatile.Write(ref _jsonSerializerOptions, options);
+            Json.ResetDegradeOptions();
+            return options;
+        }
+
+        /// <summary>
+        /// 恢复框架默认 JSON 选项
+        /// </summary>
+        public static void ReloadJsonSerializerOptions() => SetJsonSerializerOptions(CreateJsonSerializerOptions);
         
         /// <summary>
         /// 内置SSL证书检查服务（放通内部自签CA）
@@ -338,7 +364,7 @@ namespace Wlniao
         private static short microNode = 0;
         private static string startupTime = null;
         private static string startupRoot = null;
-        private static string sessionEncryptKey = null;
+        private static string sessionSafeKey = null;
         private static string _XServerId = null;
         private static string _WebNode = null;
         private static string _WebHost = null;
@@ -366,11 +392,6 @@ namespace Wlniao
             {
                 if (string.IsNullOrEmpty(startupRoot))
                 {
-                    //startupRoot = Config.GetConfigs("WLN_STARTUP_ROOT");
-                    //if (string.IsNullOrEmpty(startupRoot))
-                    //{
-                    //    startupRoot = System.IO.Directory.GetCurrentDirectory();
-                    //}
                     startupRoot = Config.GetEnvironment("WLN_STARTUP_ROOT", System.IO.Directory.GetCurrentDirectory());
                     if (startupRoot.IndexOf('/') >= 0)
                     {
@@ -526,7 +547,7 @@ namespace Wlniao
         {
             get
             {
-                _WebNode ??= Config.GetConfigs("WLN_NODE", "xcore");
+                _WebNode ??= Config.GetConfigs("WLN_NODE", System.IO.Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "xcore"));
                 return _WebNode;
             }
         }
@@ -556,24 +577,33 @@ namespace Wlniao
         }
         
         /// <summary>
-        /// 根据配置信息计算得出相对固定的加密密钥
+        /// 会话加密密钥：只读配置 SessionSafeKey（配置旧键 SessionEncryptKey 已失效，不回退）；
+        /// 未配置时由 WebNode、进程路径、WLN_CONNSTR_PWD 与 WLN_REDIS_PASS 派生（Md5Encryptor16，16 位大写 hex）。
+        /// 多实例部署建议显式配置同一 SessionSafeKey；同环境、同 DB/Redis 密码的实例可得到相同派生值，环境差异会导致会话不通。
+        /// 属性旧名 SessionEncryptKey 仅作 [Obsolete] 别名转发，不读同名配置键。
         /// </summary>
-        public static string SessionEncryptKey
+        public static string SessionSafeKey
         {
             get
             {
-                if (sessionEncryptKey != null)
+                if (sessionSafeKey != null)
                 {
-                    return sessionEncryptKey;
+                    return sessionSafeKey;
                 }
-                sessionEncryptKey = Config.GetConfigs("SessionEncryptKey");
-                if (string.IsNullOrEmpty(sessionEncryptKey))
+                sessionSafeKey = Config.GetConfigs("SessionSafeKey");
+                if (string.IsNullOrEmpty(sessionSafeKey))
                 {
-                    sessionEncryptKey = Encryptor.Md5Encryptor16(WebNode + WebHost + DbConnectInfo.WLN_CONNSTR_TYPE + DbConnectInfo.WLN_CONNSTR_NAME).ToLower();
+                    sessionSafeKey = Encryptor.Md5Encryptor16($"{XCore.WebNode}_{Environment.ProcessPath}_{DbConnectInfo.WLN_CONNSTR_PWD}_{Config.GetEncrypt("WLN_REDIS_PASS", Config.Secret)}");
                 }
-                return sessionEncryptKey;
+                return sessionSafeKey;
             }
         }
+
+        /// <summary>
+        /// 会话加密密钥（旧名，仅属性别名）。请改用 <see cref="SessionSafeKey"/>；本别名不读取同名配置键。
+        /// </summary>
+        [Obsolete("请改用 XCore.SessionSafeKey，本别名将在下个大版本移除。", DiagnosticId = "XCORE0008")]
+        public static string SessionEncryptKey => SessionSafeKey;
         #endregion
 
     }

@@ -4,6 +4,7 @@
 
 *.log
 *.user
+*.nupkg
 *.dev.config
 *.DotSettings
 *.DotSettings.user
@@ -15,3 +16,4 @@
 **/obj
 **/Properties
 **/xcore/xcore.config
+Wlniao.XCore.NTest/TestResults/

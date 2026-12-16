@@ -8,6 +8,7 @@
         private static string _connstrRw = null;  //读写链接
         private static string _connstrRo = null;  //只读链接
 		private static string _connstrType = null;
+		private static string _connstrPgsql = null;
 		private static string _connstrMysql = null;
 		private static string _connstrSqlite = null;
         private static string _connstrSqlsqlver = null;
@@ -24,12 +25,17 @@
 				{
 					return _connstrRw;
 				}
-				_connstrRw = WLN_CONNSTR_TYPE == "mysql" ? WLN_CONNSTR_MYSQL : WLN_CONNSTR_SQLITE;
+				_connstrRw = WLN_CONNSTR_TYPE switch
+				{
+					"mysql" => WLN_CONNSTR_MYSQL,
+					"pgsql" or "postgresql" => WLN_CONNSTR_PGSQL,
+					_ => WLN_CONNSTR_SQLITE
+				};
 				return _connstrRw;
 			}
 		}
 		/// <summary>
-		/// 数据库连接类型 默认：sqlite/mysql
+		/// 数据库连接类型 默认：sqlite/mysql/pgsql
 		/// </summary>
 		public static string WLN_CONNSTR_TYPE
 		{
@@ -45,13 +51,17 @@
 		            return _connstrType;
 	            }
 	            if (!string.IsNullOrEmpty(WLN_CONNSTR_MYSQL))
-                {
+	            {
 	                _connstrType = "mysql";
-                }
-                else if (!string.IsNullOrEmpty(WLN_CONNSTR_SQLSERVER))
-                {
+	            }
+	            else if (!string.IsNullOrEmpty(WLN_CONNSTR_PGSQL))
+	            {
+	                _connstrType = "pgsql";
+	            }
+	            else if (!string.IsNullOrEmpty(WLN_CONNSTR_SQLSERVER))
+	            {
 	                _connstrType = "sqlserver";
-                }
+	            }
                 else
                 {
 	                _connstrType = "sqlite";
@@ -93,6 +103,30 @@
                 return _connstrRo;
             }
         }
+        /// <summary>
+        /// PostgreSQL数据库连接字符串
+        /// </summary>
+        public static string WLN_CONNSTR_PGSQL
+        {
+            get
+            {
+                if (_connstrPgsql != null) return _connstrPgsql;
+                _connstrPgsql = Wlniao.Config.GetConfigs("WLN_CONNSTR_PGSQL");
+                if (!string.IsNullOrEmpty(_connstrPgsql)) return _connstrPgsql;
+                var pgsqlSsl = Wlniao.Config.GetConfigs("PGSQL_SSL", "prefer");
+                var pgsqlPort = Wlniao.Config.GetConfigs("PGSQL_PORT", "5432");
+                var pgsqlHost = Wlniao.Config.GetConfigs("PGSQL_HOST", WLN_CONNSTR_HOST);
+                var pgsqlName = Wlniao.Config.GetConfigs("PGSQL_NAME", WLN_CONNSTR_NAME);
+                var pgsqlUid = Wlniao.Config.GetEncrypt("PGSQL_UID", Config.Secret, WLN_CONNSTR_UID);
+                var pgsqlPwd = Wlniao.Config.GetEncrypt("PGSQL_PWD", Config.Secret, WLN_CONNSTR_PWD);
+                if (!string.IsNullOrEmpty(pgsqlHost) && !string.IsNullOrEmpty(pgsqlUid) && !string.IsNullOrEmpty(pgsqlPwd))
+                {
+                    _connstrPgsql = $"Host={pgsqlHost};Port={pgsqlPort};Database={pgsqlName};Username={pgsqlUid};Password={pgsqlPwd};Encoding=UTF8;SSL Mode={pgsqlSsl};";
+                }
+                return _connstrPgsql;
+            }
+        }
+
         /// <summary>
         /// MySql数据库连接字符串
         /// </summary>
